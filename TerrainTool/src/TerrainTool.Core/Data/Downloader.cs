@@ -103,6 +103,7 @@ public sealed class Downloader : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
         if (File.Exists(dest) && new FileInfo(dest).Length > 0) { r.State = DownloadState.Skipped; r.Bytes = new FileInfo(dest).Length; return; }
+        if (!File.Exists(missingMarker) && r.Item.IsPresent(root)) { r.State = DownloadState.Skipped; return; }   // already there under another name (AlsoAs)
         if (File.Exists(missingMarker)) { r.State = DownloadState.NotAvailable; return; }
 
         for (int attempt = 1; ; attempt++)

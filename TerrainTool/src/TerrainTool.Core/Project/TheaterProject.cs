@@ -42,6 +42,9 @@ public sealed class TheaterProject
     /// <summary>Year of the EOX Sentinel-2 cloudless mosaic for the photoreal tiles: 2016 (CC BY 4.0) or a later year
     /// (2018-2024, CC BY-NC-SA 4.0: non-commercial, share-alike). Each year has its own download cache.</summary>
     public int PhotorealYear { get; set; } = 2016;
+    /// <summary>'Sentinel-2 photoreal 4K': fill the black parts of the chosen year (no imagery there) from the other EOX years.
+    /// Off = black parts stay as they are (faster, fewer downloads).</summary>
+    public bool PhotorealFillGaps { get; set; } = true;
     public string TbOutputOrDefault => string.IsNullOrWhiteSpace(TbOutputFolder) ? Path.Combine(ProjectFolder, "Output", "TB_Output") : TbOutputFolder;
 
     private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };

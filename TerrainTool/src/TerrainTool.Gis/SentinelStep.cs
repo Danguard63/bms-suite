@@ -29,7 +29,8 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
         : "Whole theater (about 100,000+ web tiles, several GB, hours the first time; it resumes where it stopped). ")
         + "Downloads the EOX Sentinel-2 cloudless mosaic of the year chosen above (2016: CC BY 4.0; 2018-2024: CC BY-NC-SA 4.0, non-commercial), 10 m, "
         + "into Sources\\Imagery\\S2C<year> and writes Output\\NewTerrain\\Photoreal\\4K (replaces the NASA placeholder tiles it covers). "
-        + "Where that year has no imagery (black: small Gulf islands...) it fills from the other years, and remakes the tiles already made with black parts. "
+        + "Where that year has no imagery on land (black: small Gulf islands...) it fills from the other years ('Fill gaps from other years'), and remakes the tiles already made with black parts on land; "
+        + "open sea is never filled once the Watermap step has been run. "
         + "Credit: Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data <year>).";
 
     /// <summary>Years EOX publishes (layer s2cloudless-&lt;year&gt;_3857); 2016 is the CC BY one.</summary>
@@ -108,6 +109,13 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
     private static int _fallbackTiles, _stillBlackTiles, _fallbackFailed;
     private static long _fallbackPixels;
     private static readonly ConcurrentDictionary<string, int> FallbackByLayer = new();
+    /// <summary>Fill black parts from the other years (project option 'Fill gaps from other years').</summary>
+    private static bool _fill = true;
+    /// <summary>Sea cells of the theater (row 0 = north), from the Watermap: true = every pixel of the cell is sea. Null = unknown.</summary>
+    private static bool[]? _sea;
+    private static int _seaN;
+    private static TheaterGrid? _grid;
+    private static double _sizeM;
 
     public override string? MissingInputs(GisContext ctx) => null;
 
@@ -120,6 +128,11 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
         double px = sizeM / (n * TilePx);
         int year = YearOf(ctx);
         _fallbacks = FallbacksOf(year);
+        _fill = ctx.Project.PhotorealFillGaps;
+        _grid = grid; _sizeM = sizeM;
+        _sea = _fill ? SeaCells(ctx, out _seaN) : null;
+        if (!_fill) res.Notes.Add("Black parts (no imagery that year) are not filled from the other years: option 'Fill gaps from other years' is off");
+        else if (_sea == null) res.Notes.Add("No water map yet (Watermap step): black parts at sea are also looked for in the other years (more downloads). Run the Watermap step first");
         string cache = Path.Combine(ctx.SourcesDir, "Imagery", "S2C" + year);
         res.Notes.Add($"Imagery: EOX Sentinel-2 cloudless {year} ({LicenseOf(year)})");
         string outDir = Path.Combine(ctx.Project.OutputNewTerrain, "Photoreal", "4K");
@@ -152,11 +165,13 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
 
         // 2) lat/lon dei punti di griglia di ogni tessera e tessere web necessarie
         var need = new HashSet<(int X, int Y)>();
+        var tileNeed = new Dictionary<(int, int), HashSet<(int X, int Y)>>();
         var lat = new Dictionary<(int, int), (double[] La, double[] Lo)>();
         int gpts = TilePx / Grid + 1;
         foreach (var (tx, ty) in todo)
         {
             var la = new double[gpts * gpts]; var lo = new double[gpts * gpts];
+            var mine = new HashSet<(int X, int Y)>();
             for (int j = 0; j < gpts; j++)
                 for (int i = 0; i < gpts; i++)
                 {
@@ -166,8 +181,10 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
                     var (wx, wy) = WebPixel(a, b);
                     for (int dy = -1; dy <= 1; dy++)
                         for (int dx = -1; dx <= 1; dx++)
-                            need.Add(((int)Math.Floor(wx / 256) + dx, (int)Math.Floor(wy / 256) + dy));
+                            mine.Add(((int)Math.Floor(wx / 256) + dx, (int)Math.Floor(wy / 256) + dy));
                 }
+            need.UnionWith(mine);
+            tileNeed[(tx, ty)] = mine;
             lat[(tx, ty)] = (la, lo);
         }
 
@@ -179,9 +196,9 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
         _http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         if (_http.DefaultRequestHeaders.UserAgent.Count == 0) _http.DefaultRequestHeaders.UserAgent.ParseAdd("BMS-TerrainTool/1.0 (Falcon BMS community theater tool)");
         _fallbackTiles = _stillBlackTiles = _fallbackFailed = 0; _fallbackPixels = 0; FallbackByLayer.Clear();
-        // tessere 4K gia' fatte ma con parti nere (2016 senza dati): si rifanno, con gli anni successivi dove serve
+        // tessere 4K gia' fatte ma con parti nere su terra (anno senza dati): si rifanno, con gli altri anni dove serve
         int redo = 0;
-        if (!_test)
+        if (!_test && _fill)
         {
             var have = new TerrainTool.Core.Editor.PhotoTiles(outDir, sizeM);
             foreach (var (tx, ty) in todo)
@@ -193,15 +210,19 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
                 byte[]? px0 = null;
                 try { px0 = have.GetChunk(tx, ty, 3, 0, 0, out _); } catch (Exception) { }
                 if (px0 == null) continue;
+                // mip 3 of the tile (4096 / 8 = 512 px a side): black pixels that are not at sea
+                int side = (int)Math.Round(Math.Sqrt(px0.Length / 4.0)), f8 = TilePx / Math.Max(1, side);
                 int black = 0;
-                for (int k = 0; k < px0.Length; k += 4) if (px0[k] <= 8 && px0[k + 1] <= 8 && px0[k + 2] <= 8) black++;
+                for (int k = 0, i = 0; k + 3 < px0.Length; k += 4, i++)
+                    if (px0[k] <= 8 && px0[k + 1] <= 8 && px0[k + 2] <= 8
+                        && !SeaAtTheater((tx * TilePx + (i % side + 0.5) * f8) * px, sizeM - (ty * TilePx + (i / side + 0.5) * f8) * px)) black++;
                 if (black > 64) { File.Delete(ok); redo++; }
             }
             if (redo > 0) res.Notes.Add($"{redo} tiles already made had black parts (no {year} imagery): made again, filling them from the other years");
         }
         int made = 0;
         var tile = new byte[(long)TilePx * TilePx * 3];
-        var dec = new ConcurrentDictionary<(int, int), byte[]?>();
+        var dec = new ConcurrentDictionary<(int, int), Lazy<byte[]?>>();
         long missingPx = 0;
         _decodeErrors = 0; while (DecodeMsgs.TryDequeue(out _)) { }
         string doneDir = ctx.Work(DoneName(year));
@@ -218,6 +239,10 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
                 && !ctx.Project.Theater.OlderThanGrid(Path.Combine(doneDir, idx0 + ".ok")))
             { skipped++; made++; continue; }
             var (la, lo) = lat[(tx, ty)];
+            // the web tiles of this tile first, 8 at a time (decoded, and black parts filled from the other years with up to
+            // 4 downloads at a time), so that the sampling below never waits for a download
+            Parallel.ForEach(tileNeed[(tx, ty)], new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ctx.Token },
+                w => Tile(cache, dec, w.X, w.Y));
             long tileMiss = 0;
             Parallel.For(0, TilePx, new ParallelOptions { CancellationToken = ctx.Token }, v =>
             {
@@ -243,7 +268,7 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
             res.Outputs.Add(Path.Combine(outDir, idx + ".dds"));
             made++;
             // la memoria delle tessere web decodificate si libera ogni tanto
-            if (dec.Count > 1200) dec.Clear();
+            if (dec.Count > 2400) dec.Clear();
             p.Report(new StepProgress(0.5 + 0.5 * made / todo.Count, $"Photoreal tile {made}/{todo.Count}"));
         }
         res.Notes.Add($"{made - skipped} 4K tiles written to {outDir}" + (skipped > 0 ? $", {skipped} already complete from a previous run" : "")
@@ -256,13 +281,13 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
         if (_decodeErrors > 0) res.Notes.Add($"Unreadable web tiles: {_decodeErrors}. First errors: " + string.Join(" | ", DecodeMsgs));
         if (_fallbackTiles > 0)
         {
-            res.Notes.Add($"Black areas (no 2016 imagery) filled from later EOX years: {_fallbackTiles} web tiles, {_fallbackPixels:N0} pixels (" +
+            res.Notes.Add($"Black areas (no {year} imagery) filled from the other EOX years: {_fallbackTiles} web tiles, {_fallbackPixels:N0} pixels (" +
                           string.Join(", ", FallbackByLayer.OrderBy(k => k.Key).Select(k => $"{k.Key.Replace("_3857", "")}: {k.Value}")) + ")");
             res.Notes.Add("Credit for those parts: Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data, years in the list above), CC BY 4.0 for 2016, CC BY-NC-SA 4.0 (non-commercial) for 2018 and later");
         }
         if (_stillBlackTiles > 0) res.Notes.Add($"{_stillBlackTiles} web tiles still have black parts: no EOX year has imagery there (open sea, or a download failed: {_fallbackFailed} failed downloads, run again to retry)");
-        res.Notes.Add($"Source: {tpl.Replace("{z}/{y}/{x}.jpg", "")} (EOX Sentinel-2 cloudless 2016, CC BY 4.0)");
-        res.Notes.Add("Credit to put in the add-on: Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)");
+        res.Notes.Add($"Source: {tpl.Replace("{z}/{y}/{x}.jpg", "")} (EOX Sentinel-2 cloudless {year}, {LicenseOf(year)})");
+        res.Notes.Add($"Credit to put in the add-on: Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data {year})");
         if (_test) res.Notes.Add("Then: Build theater (or copy these .dds into NewTerrain\\Photoreal\\4K in BMS) and look at Kuwait in 3D.");
         return res;
     }
@@ -279,7 +304,7 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
     }
 
     /// <summary>Bilineare sulle tessere web decodificate (256² RGB).</summary>
-    private static bool Sample(string cache, ConcurrentDictionary<(int, int), byte[]?> dec, double wx, double wy, byte[] dst, long o)
+    private static bool Sample(string cache, ConcurrentDictionary<(int, int), Lazy<byte[]?>> dec, double wx, double wy, byte[] dst, long o)
     {
         wx -= 0.5; wy -= 0.5;
         int x0 = (int)Math.Floor(wx), y0 = (int)Math.Floor(wy);
@@ -306,8 +331,84 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
     private static int _decodeErrors;
     private static readonly ConcurrentQueue<string> DecodeMsgs = new();
 
-    private static byte[]? Tile(string cache, ConcurrentDictionary<(int, int), byte[]?> dec, int x, int y) =>
-        dec.GetOrAdd((x, y), key => FillBlack(Primary(cache, key.Item1, key.Item2), key.Item1, key.Item2));
+    /// <summary>A web tile, decoded and filled once (Lazy: two threads asking for it at the same time do not both download).</summary>
+    private static byte[]? Tile(string cache, ConcurrentDictionary<(int, int), Lazy<byte[]?>> dec, int x, int y) =>
+        dec.GetOrAdd((x, y), key => new Lazy<byte[]?>(() => FillBlack(Primary(cache, key.Item1, key.Item2), key.Item1, key.Item2),
+                                                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+    /// <summary>Theater point (m) in a sea cell of the Watermap; false when there is no water map or it is off the theater.</summary>
+    private static bool SeaAtTheater(double x, double y)
+    {
+        var sea = _sea;
+        if (sea == null || _sizeM <= 0) return false;
+        int cx = (int)(x / _sizeM * _seaN), cy = (int)((_sizeM - y) / _sizeM * _seaN);
+        return cx >= 0 && cy >= 0 && cx < _seaN && cy < _seaN && sea[cy * _seaN + cx];
+    }
+
+    /// <summary>Pixel (px, py) of web tile (x, y) at sea, per the Watermap.</summary>
+    private static bool SeaAtWeb(int x, int y, int px, int py)
+    {
+        if (_sea == null || _grid == null) return false;
+        double w = 256.0 * (1 << Zoom), wx = x * 256 + px + 0.5, wy = y * 256 + py + 0.5;
+        double lon = wx / w * 360 - 180, lat = Math.Atan(Math.Sinh(Math.PI * (1 - 2 * wy / w))) * 180 / Math.PI;
+        var (tx, ty) = _grid.ToTheater(lat, lon);
+        return SeaAtTheater(tx, ty);
+    }
+
+    /// <summary>
+    /// Which pixels of a web tile need imagery: not at sea. Null = all of them (no water map). Computed on a 16-pixel grid
+    /// (the cells are about 1 km, a web tile about 4.4 km): a block is "sea" when its four corners are.
+    /// </summary>
+    private static bool[]? LandPixels(int x, int y)
+    {
+        if (_sea == null || _grid == null) return null;
+        const int s = 16, m = 256 / s + 1;
+        var corner = new bool[m * m];
+        for (int j = 0; j < m; j++) for (int i = 0; i < m; i++) corner[j * m + i] = SeaAtWeb(x, y, Math.Min(255, i * s), Math.Min(255, j * s));
+        var land = new bool[256 * 256];
+        for (int bj = 0; bj < m - 1; bj++)
+            for (int bi = 0; bi < m - 1; bi++)
+            {
+                bool l = !(corner[bj * m + bi] && corner[bj * m + bi + 1] && corner[(bj + 1) * m + bi] && corner[(bj + 1) * m + bi + 1]);
+                if (!l) continue;
+                for (int py = bj * s; py < bj * s + s; py++) for (int px = bi * s; px < bi * s + s; px++) land[py * 256 + px] = true;
+            }
+        return land;
+    }
+
+    /// <summary>
+    /// Sea cells (about 1 km: 2048 a side at most) from this tab's Watermap (45 = sea), or the LandCoverMap: a cell is sea
+    /// only when every pixel read in it is, so the coast counts as land. Null when neither map is there.
+    /// </summary>
+    private static bool[]? SeaCells(GisContext ctx, out int cells)
+    {
+        cells = 0;
+        string raw = ctx.Out("Watermap.raw"); byte sea = 45;
+        if (!File.Exists(raw) || ctx.Project.Theater.OlderThanGrid(raw))
+        {
+            raw = Path.Combine(ctx.Project.OutputNewTerrain, "GroundTypes", "LandCoverMap.raw"); sea = GroundTypes.Water;
+            if (!File.Exists(raw) || ctx.Project.Theater.OlderThanGrid(raw)) return null;
+        }
+        long len = new FileInfo(raw).Length;
+        int ls = (int)Math.Round(Math.Sqrt(len));
+        if ((long)ls * ls != len || ls < 64) return null;
+        int n = Math.Min(ls, 2048), per = ls / n, step = Math.Max(1, per / 4);
+        var res = new bool[n * n];
+        Array.Fill(res, true);
+        using var fs = new FileStream(raw, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 22);
+        var row = new byte[ls];
+        for (int y = 0; y < per * n; y += step)
+        {
+            ctx.Token.ThrowIfCancellationRequested();
+            fs.Position = (long)y * ls;
+            fs.ReadExactly(row);
+            int cy = y / per;
+            for (int x = 0; x < per * n; x += step)
+                if (row[x] != sea) res[cy * n + x / per] = false;
+        }
+        cells = n;
+        return res;
+    }
 
     /// <summary>
     /// Pixel neri della tessera 2016 (o tutta la tessera, se manca) presi dal primo anno successivo che li ha.
@@ -315,36 +416,46 @@ public sealed class Sentinel2PhotorealStep : ProcessingStep
     /// </summary>
     private static byte[]? FillBlack(byte[]? t, int x, int y)
     {
+        if (!_fill || _sourcesDir == null || _http == null) return t;
+        if (t != null)
+        {
+            int any = 0;
+            for (int k = 0; k < t.Length && any < MinBlack; k += 3) if (IsBlack(t, k)) any++;
+            if (any < MinBlack) return t;   // most tiles: nothing black, no need to look at the sea
+        }
+        // only black pixels on land count: open sea is black in every year, looking for it elsewhere only costs downloads
+        var land = LandPixels(x, y);
+        if (land != null && Array.IndexOf(land, true) < 0) return t;   // all sea
+        bool Need(byte[] a, int k) => IsBlack(a, k) && (land == null || land[k / 3]);
         int black = 0;
-        if (t != null) for (int k = 0; k < t.Length; k += 3) if (IsBlack(t, k)) black++;
+        if (t != null) for (int k = 0; k < t.Length; k += 3) if (Need(t, k)) black++;
         if (t != null && black < MinBlack) return t;
-        if (_sourcesDir == null || _http == null) return t;
         var res = t != null ? (byte[])t.Clone() : null;
         int filled = 0, emptyInARow = 0;
         foreach (var layer in _fallbacks)
         {
             var f = Fallback(layer, x, y);
-            // due anni di fila senza niente (tutto nero o assente): mare aperto, inutile scaricare gli altri
-            int fb = 0;
-            if (f != null) for (int k = 0; k < f.Length; k += 3) if (IsBlack(f, k)) fb++;
-            if (f == null || fb > f.Length / 3 - MinBlack) { if (++emptyInARow >= 2) break; if (f == null) continue; }
-            else emptyInARow = 0;
-            if (res == null) { res = new byte[256 * 256 * 3]; Array.Fill(res, (byte)0); }
+            if (res == null && f != null) { res = new byte[256 * 256 * 3]; Array.Fill(res, (byte)0); }
             int here = 0, left = 0;
-            for (int k = 0; k < res.Length; k += 3)
-            {
-                if (!IsBlack(res, k)) continue;
-                if (!IsBlack(f, k)) { res[k] = f[k]; res[k + 1] = f[k + 1]; res[k + 2] = f[k + 2]; here++; }
-                else left++;
-            }
-            if (here > 0) { filled += here; FallbackByLayer.AddOrUpdate(layer, 1, (_, v) => v + 1); }
+            if (f != null)
+                for (int k = 0; k < res!.Length; k += 3)
+                {
+                    if (!IsBlack(res, k)) continue;
+                    bool onLand = land == null || land[k / 3];
+                    if (!IsBlack(f, k)) { res[k] = f[k]; res[k + 1] = f[k + 1]; res[k + 2] = f[k + 2]; if (onLand) here++; }
+                    else if (onLand) left++;
+                }
+            // two years in a row that add nothing on land: no year has it, the others are not downloaded
+            if (here == 0) { if (++emptyInARow >= 2) break; continue; }
+            emptyInARow = 0;
+            filled += here; FallbackByLayer.AddOrUpdate(layer, 1, (_, v) => v + 1);
             if (left < MinBlack) break;
         }
         if (filled > 0) { Interlocked.Increment(ref _fallbackTiles); Interlocked.Add(ref _fallbackPixels, filled); }
         if (res != null)
         {
             int left = 0;
-            for (int k = 0; k < res.Length; k += 3) if (IsBlack(res, k)) left++;
+            for (int k = 0; k < res.Length; k += 3) if (Need(res, k)) left++;
             if (left >= MinBlack) Interlocked.Increment(ref _stillBlackTiles);
         }
         return res;

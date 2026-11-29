@@ -215,6 +215,7 @@ public partial class MainWindow : Window
         foreach (ComboBoxItem it in PhotoYearCombo.Items)
             if ((string)it.Tag == _project.PhotorealYear.ToString(Ci)) PhotoYearCombo.SelectedItem = it;
         if (PhotoYearCombo.SelectedItem == null) PhotoYearCombo.SelectedIndex = 0;
+        PhotoFillCheck.IsChecked = _project.PhotorealFillGaps;
         Title = $"BMS New Terrain Tool — {t.Name}";
         _loading = false;
         Recalculate();
@@ -436,6 +437,16 @@ public partial class MainWindow : Window
             + ". 'Sentinel-2 photoreal 4K' makes all tiles again with it; run the Kuwait/test step first to compare.");
     }
 
+    private void OnPhotoFillChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = PhotoFillCheck.IsChecked == true;
+        if (on == _project.PhotorealFillGaps) return;
+        _project.PhotorealFillGaps = on;
+        SaveProject();
+        Log(on ? "Photoreal: black parts on land are filled from the other EOX years" : "Photoreal: black parts are not filled from other years (fewer downloads)");
+    }
+
     private void OnStandardProjection(object sender, RoutedEventArgs e)
     {
         SaveProject();
@@ -589,8 +600,7 @@ public partial class MainWindow : Window
             if (s.Plan != null)
             {
                 var plan = s.Plan(_project.Theater);
-                int have = plan.Count(i => File.Exists(Path.Combine(_project.ProjectFolder, i.RelPath)) ||
-                                           File.Exists(Path.Combine(_project.ProjectFolder, i.RelPath) + ".notavailable"));
+                int have = plan.Count(i => i.IsPresent(_project.ProjectFolder));
                 planned = plan.Count.ToString(Ci);
                 present = have.ToString(Ci);
             }
@@ -598,11 +608,15 @@ public partial class MainWindow : Window
             return new SourceRow { Source = s, Files = n, Size = n > 0 ? NewTerrainChecker.FormatSize(b) : "", Planned = planned, Present = present, Include = inc && s.IsAutomatic };
         }).ToList();
         DataGridSources.ItemsSource = rows;
+        if (GeofabrikIndex.Error is { } ge && ge != _geofabrikError) Log("⚠ " + ge + " (the Geofabrik extracts can be downloaded by hand into Sources\\OSM)");
+        _geofabrikError = GeofabrikIndex.Error;
 
         var c = _project.Theater.CreateGrid().Corners();
         AreaText.Text = string.Create(Ci,
             $"Area to cover: lat {c.Min(p => p.Lat):0.00}…{c.Max(p => p.Lat):0.00}°N, lon {c.Min(p => p.Lon):0.00}…{c.Max(p => p.Lon):0.00}°E (plus some margin)");
     }
+
+    private string? _geofabrikError;
 
     private async void OnDownload(object sender, RoutedEventArgs e)
     {
@@ -769,11 +783,7 @@ public partial class MainWindow : Window
         foreach (var src in DataSources.All.Where(d => d.IsAutomatic && d.SelectedByDefault))
         {
             var plan = src.Plan!(_project.Theater);
-            int miss = plan.Count(i =>
-            {
-                string f = Path.Combine(_project.ProjectFolder, i.RelPath);
-                return !File.Exists(f) && !File.Exists(f + ".notavailable");
-            });
+            int miss = plan.Count(i => !i.IsPresent(_project.ProjectFolder));
             if (miss > 0) gaps.Add($"{src.Name}: {miss} of {plan.Count} files missing");
         }
         if (gaps.Count > 0)

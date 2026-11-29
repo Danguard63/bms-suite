@@ -11,6 +11,18 @@ public sealed class DownloadItem
     public required string RelPath { get; init; }
     /// <summary>Se true un 404 è normale (es. tile completamente in mare) e non è un errore.</summary>
     public bool MayNotExist { get; init; }
+    /// <summary>Other names that count as this file already there, in the same folder (e.g. "morocco-??????-free.gpkg.zip":
+    /// an extract downloaded by hand from Geofabrik, with its date in the name).</summary>
+    public string? AlsoAs { get; init; }
+
+    /// <summary>The file (or a "not available" marker, or a file named as <see cref="AlsoAs"/>) is in the project folder.</summary>
+    public bool IsPresent(string root)
+    {
+        string f = Path.Combine(root, RelPath);
+        if ((File.Exists(f) && new FileInfo(f).Length > 0) || File.Exists(f + ".notavailable")) return true;
+        string? dir = Path.GetDirectoryName(f);
+        return AlsoAs != null && dir != null && Directory.Exists(dir) && Directory.EnumerateFiles(dir, AlsoAs).Any(x => new FileInfo(x).Length > 0);
+    }
 }
 
 public sealed class DataSource
@@ -37,14 +49,20 @@ public static class DataSources
 {
     private static readonly CultureInfo Ci = CultureInfo.InvariantCulture;
 
-    /// <summary>Paesi coperti dal teatro, come estratti Geofabrik (GeoPackage).</summary>
-    public static readonly string[] GeofabrikRegions =
-    {
-        "asia/iraq", "asia/iran", "asia/gcc-states", "asia/jordan", "asia/syria", "asia/lebanon",
-        "asia/israel-and-palestine", "asia/yemen", "africa/sudan",
-        // teatro Mideast128 (fino a 38,9°N): sud della Turchia, Caucaso meridionale, Turkmenistan
-        "europe/turkey", "asia/azerbaijan", "asia/armenia", "asia/turkmenistan",
-    };
+    /// <summary>
+    /// The Geofabrik extracts of the countries (or, for large ones, the regions) the theater touches, from Geofabrik's
+    /// index (see <see cref="GeofabrikIndex"/>). An extract already in Sources\OSM under another date counts as there.
+    /// </summary>
+    public static IReadOnlyList<DownloadItem> GeofabrikPlan(TheaterConfig c) =>
+        (GeofabrikIndex.ForTheater(c) ?? new()).Select(r =>
+        {
+            string name = GeofabrikIndex.FileName(r);
+            return new DownloadItem
+            {
+                Url = r.Gpkg!, RelPath = $@"Sources\OSM\{name}",
+                AlsoAs = name.EndsWith("-latest-free.gpkg.zip", StringComparison.OrdinalIgnoreCase) ? name[..^"-latest-free.gpkg.zip".Length] + "-??????-free.gpkg.zip" : null,
+            };
+        }).ToList();
 
     public static IReadOnlyList<DataSource> All { get; } = new List<DataSource>
     {
@@ -71,14 +89,10 @@ public static class DataSources
                 Plan = _ => new[] { new DownloadItem { Url = "https://osmdata.openstreetmap.de/download/coastlines-split-4326.zip",
                                                         RelPath = @"Sources\Water\Coast\coastlines-split-4326.zip" } } },
         new() { Name = "Geofabrik OSM extracts", Purpose = "Inland water (value 25), roads, bridges",
-                Url = "https://download.geofabrik.de/asia.html", Login = "No",
+                Url = "https://download.geofabrik.de/", Login = "No",
                 Folder = @"Sources\OSM", Extensions = new[] { ".zip", ".gpkg" }, Step = "Watermap / roads",
                 ApproxSize = "~1.5 GB", SelectedByDefault = true,
-                Plan = _ => GeofabrikRegions.Select(r => new DownloadItem
-                {
-                    Url = $"https://download.geofabrik.de/{r}-latest-free.gpkg.zip",
-                    RelPath = $@"Sources\OSM\{r.Split('/')[1]}-latest-free.gpkg.zip",
-                }).ToList() },
+                Plan = GeofabrikPlan },
         new() { Name = "GEBCO derived polygons", Purpose = "Sea depth (OceanDepth)",
                 Url = "https://opendem.info/", Login = "No",
                 Folder = @"Sources\GEBCO", Extensions = new[] { ".zip", ".shp" }, Step = "Ocean depth",
