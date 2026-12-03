@@ -11,7 +11,6 @@
     <ApplicationIcon>SimEditor.ico</ApplicationIcon>
     <RootNamespace>SimEditor</RootNamespace>
     <StartupObject>SimEditor.App</StartupObject>
-    <Version>0.1.0</Version>
     <Product>BMS Sim Editor</Product>
   </PropertyGroup>
 

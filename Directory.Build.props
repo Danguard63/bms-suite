@@ -1,0 +1,7 @@
+<Project>
+  <!-- Version of the suite shown in the title of every program. tools\make-release.ps1 passes -p:Version=<release> (it wins);
+       a build made on this machine stays 0.0.0-dev and the programs show "dev build". -->
+  <PropertyGroup>
+    <Version>0.0.0-dev</Version>
+  </PropertyGroup>
+</Project>

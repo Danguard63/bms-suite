@@ -124,7 +124,10 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "BMS Suite";
+        // the suite version (release tag from tools\make-release.ps1 -p:Version, "dev build" on this machine)
+        string ver = System.Reflection.Assembly.GetEntryAssembly()?.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "";
+        Title = "BMS Suite " + (ver.Length == 0 || ver.StartsWith("0.0.0", StringComparison.Ordinal) ? "(dev build)" : ver);
         Width = 1280; Height = 840; MinWidth = 1000; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = B(Bg);

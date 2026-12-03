@@ -88,6 +88,7 @@ internal static class SuiteTheme
                     if (w.Icon == null && ProgramIcon() is { } icon) w.Icon = icon;
                     SetHeader(w, true);
                     FitWideScreen(w);
+                    ShowVersion(w);
                 }
                 if (w.Owner == null && w is not SuiteMessageBox.Dialog && (w.SizeToContent & SizeToContent.Width) == 0) FoldHelp(w, 0);
             }));
@@ -96,6 +97,37 @@ internal static class SuiteTheme
         {
             // the look is a comfort: without it the program still works, with the look of Windows
         }
+    }
+
+    /// <summary>
+    /// The suite version the program was built as: the release tag ("0.5.4", from -p:Version of tools\make-release.ps1),
+    /// "dev build" for a build made on this machine (no version given), without the "+commit" .NET adds.
+    /// </summary>
+    public static string Version
+    {
+        get
+        {
+            string? v = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (v != null && v.IndexOf('+') is int plus and >= 0) v = v[..plus];
+            return string.IsNullOrWhiteSpace(v) || v.StartsWith("0.0.0", StringComparison.Ordinal) ? "dev build" : v;
+        }
+    }
+
+    /// <summary>Main windows: " · BMS Suite 0.5.4" after the title, kept there when the program changes the title.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, object> _versioned = new();
+
+    private static void ShowVersion(Window w)
+    {
+        if (_versioned.TryGetValue(w, out _)) return;   // Loaded comes again when a window is shown again
+        _versioned.Add(w, new object());
+        string suffix = " · BMS Suite " + Version;
+        void Fix()
+        {
+            string t = w.Title ?? "";
+            if (!t.EndsWith(suffix, StringComparison.Ordinal)) w.Title = t + suffix;
+        }
+        Fix();
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(Window.TitleProperty, typeof(Window))?.AddValueChanged(w, (_, _) => Fix());
     }
 
     /// <summary>
