@@ -393,7 +393,8 @@ public sealed partial class ObjectsJob : TextureJob
         else if (Directory.Exists(BakedLayouts.Folder(c.Project.ProjectFolder))) Directory.Delete(BakedLayouts.Folder(c.Project.ProjectFolder), true);
         if (_bridgeShift.Count > 0) ShiftBridgeLayouts(c, objs, outOrd, notes);
         var (lev, report) = MakeTerrainData(c, objs, outOrd, Path.Combine(dst, "TerrainRelatedData"), ct, p);
-        notes.Add($"TerrainRelatedData: leveling (TLD) and airbase land cover (LCD) for {lev} airbases");
+        notes.Add($"TerrainRelatedData: leveling (TLD) and airbase land cover (LCD) for {lev} airbases" +
+                  (LevelFade ? ", each with 4 blend rings (80/60/40/20%) 3-10 heightmap pixels wide, wider where the ground around is steeper" : ""));
         WriteBridgeTld(Path.Combine(dst, "TerrainRelatedData"), notes);
         File.WriteAllText(Path.Combine(dst, "Airbases_leveling.csv"), report, new UTF8Encoding(false));
         notes.Add($@"Report: Install\{addOn}\Terrdata\{FolderName}\Airbases_leveling.csv");
@@ -1748,17 +1749,7 @@ public sealed partial class ObjectsJob : TextureJob
         {
             string path = Path.Combine(outDir, $"TLD_{id:00000}.TPB");
             if (File.Exists(path)) { skip++; continue; }
-            var sb = new StringBuilder();
-            sb.Append("terrain_level_data {\r\n  terrain_level: ").Append(level.ToString(Ci)).Append("\r\n");
-            foreach (var (pct, poly) in polys.OrderByDescending(q => q.Pct))
-            {
-                sb.Append("  terrain_level_polygon {\r\n    terrain_leveling_percentage: ").Append(pct.ToString("0.#######", Ci)).Append("\r\n");
-                foreach (var (x, y) in poly)
-                    sb.Append("    terrain_level_point {\r\n      sim_grid_pos_x: ").Append(F(x)).Append("\r\n      sim_grid_pos_y: ").Append(F(y)).Append("\r\n    }\r\n");
-                sb.Append("  }\r\n");
-            }
-            sb.Append("}\r\n");
-            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            WriteTld(path, level, polys);
             n++;
         }
         notes.Add($"TerrainRelatedData: terrain leveling (TLD) for {n} bridges" + (skip > 0 ? $", {skip} skipped (the objective already has its own leveling)" : ""));
@@ -1848,7 +1839,7 @@ public sealed partial class ObjectsJob : TextureJob
         double ftPerPx = c.Project.Theater.SizeMeters / side * FtPerM;
         double sizeFt = c.Project.Theater.SizeMeters * FtPerM;
         var layouts = new Dictionary<int, List<(double X, double Y, double M)>?>();
-        var rep = new StringBuilder("CampId;Name;OCD;LevelFt;MinFt;MaxFt;Samples;Points\n");
+        var rep = new StringBuilder("CampId;Name;OCD;LevelFt;MinFt;MaxFt;Samples;Points;AroundDiffFt;FadePx\n");
         int n = 0, k = 0;
         using var fs = new FileStream(hm, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         var row = new byte[2];
@@ -1872,8 +1863,42 @@ public sealed partial class ObjectsJob : TextureJob
             var poly = Hull(abs);
             if (poly.Count < 3) continue;
             // quota: mediana della heightmap dentro il poligono (solo terra, se c'e')
-            double minX = poly.Min(q => q.X), maxX = poly.Max(q => q.X), minY = poly.Min(q => q.Y), maxY = poly.Max(q => q.Y);
-            var hs = new List<short>();
+            var hs = Sample(poly, null);
+            if (hs.Count == 0) continue;
+            var land = hs.Where(v => v > 0).ToList();
+            var use = land.Count >= hs.Count / 4 ? land : hs;
+            use.Sort();
+            int level = Math.Max(0, (int)use[use.Count / 2]);
+            // raccordo: anelli esterni all'80/60/40/20% (come quasi tutte le basi della Korea), larghi da 3 a 10 pixel
+            // della heightmap secondo il dislivello attorno alla base (90° percentile entro 10 pixel): 3 px fino a pochi metri,
+            // ~6 px a 20 m, 10 px da 40 m in su
+            var rings = new List<(double Pct, List<(double X, double Y)> Poly)> { (100, poly) };
+            double dh = 0, wPx = 0;
+            if (LevelFade)
+            {
+                var band = Sample(Grow(poly, 10 * ftPerPx), poly);
+                if (band.Count > 0)
+                {
+                    var d = band.Select(v => (double)Math.Abs(Math.Max(0, (int)v) - level)).OrderBy(v => v).ToList();
+                    dh = d[Math.Min(d.Count - 1, (int)(d.Count * 0.9))];
+                }
+                wPx = Math.Clamp(3 + dh / FtPerM * 7 / 40, 3, 10);
+                for (int i = 1; i <= 4; i++) rings.Add((100 - 20 * i, Grow(poly, wPx * ftPerPx * i / 4)));
+            }
+            WriteTld(Path.Combine(outDir, $"TLD_{o.Id:00000}.TPB"), level, rings);
+            WriteLcd(Path.Combine(outDir, $"LCD_{o.Id:00000}.LPB"), poly);
+            rep.Append(o.Id).Append(';').Append(o.Name.Replace(';', ',')).Append(';').Append(o.Ocd).Append(';').Append(level).Append(';')
+               .Append(hs.Min()).Append(';').Append(hs.Max()).Append(';').Append(hs.Count).Append(';').Append(poly.Count).Append(';')
+               .Append(dh.ToString("0", Ci)).Append(';').Append(wPx.ToString("0.#", Ci)).Append('\n');
+            n++;
+        }
+        return (n, rep.ToString());
+
+        // altezze della heightmap dentro 'outer' e fuori da 'hole' (x nord / y est, piedi)
+        List<short> Sample(List<(double X, double Y)> outer, List<(double X, double Y)>? hole)
+        {
+            double minX = outer.Min(q => q.X), maxX = outer.Max(q => q.X), minY = outer.Min(q => q.Y), maxY = outer.Max(q => q.Y);
+            var res = new List<short>();
             int c0 = Math.Max(0, (int)(minY / ftPerPx)), c1 = Math.Min(side - 1, (int)(maxY / ftPerPx));
             int r0 = Math.Max(0, (int)((sizeFt - maxX) / ftPerPx)), r1 = Math.Min(side - 1, (int)((sizeFt - minX) / ftPerPx));
             var buf = new byte[Math.Max(0, c1 - c0 + 1) * 2];
@@ -1883,20 +1908,26 @@ public sealed partial class ObjectsJob : TextureJob
                 fs.ReadExactly(buf);
                 double north = sizeFt - (r + 0.5) * ftPerPx;
                 for (int cc = c0; cc <= c1; cc++)
-                    if (Inside(poly, north, (cc + 0.5) * ftPerPx)) hs.Add(BitConverter.ToInt16(buf, (cc - c0) * 2));
+                {
+                    double east = (cc + 0.5) * ftPerPx;
+                    if (Inside(outer, north, east) && (hole == null || !Inside(hole, north, east)))
+                        res.Add(BitConverter.ToInt16(buf, (cc - c0) * 2));
+                }
             }
-            if (hs.Count == 0) continue;
-            var land = hs.Where(v => v > 0).ToList();
-            var use = land.Count >= hs.Count / 4 ? land : hs;
-            use.Sort();
-            int level = Math.Max(0, (int)use[use.Count / 2]);
-            WriteTld(Path.Combine(outDir, $"TLD_{o.Id:00000}.TPB"), level, poly);
-            WriteLcd(Path.Combine(outDir, $"LCD_{o.Id:00000}.LPB"), poly);
-            rep.Append(o.Id).Append(';').Append(o.Name.Replace(';', ',')).Append(';').Append(o.Ocd).Append(';').Append(level).Append(';')
-               .Append(hs.Min()).Append(';').Append(hs.Max()).Append(';').Append(hs.Count).Append(';').Append(poly.Count).Append('\n');
-            n++;
+            return res;
         }
-        return (n, rep.ToString());
+    }
+
+    /// <summary>Anelli di raccordo attorno al TLD di ogni base (80/60/40/20%); false = solo il poligono al 100% come prima.</summary>
+    public bool LevelFade { get; set; } = true;
+
+    /// <summary>Poligono convesso allargato di d piedi (inviluppo di un 16-gono attorno a ogni vertice).</summary>
+    private static List<(double X, double Y)> Grow(List<(double X, double Y)> poly, double d)
+    {
+        var pts = new List<(double X, double Y)>(poly.Count * 16);
+        foreach (var (x, y) in poly)
+            for (int a = 0; a < 16; a++) pts.Add((x + d * Math.Cos(a * Math.PI / 8), y + d * Math.Sin(a * Math.PI / 8)));
+        return Hull(pts);
     }
 
     /// <summary>Piste della disposizione: liste PHD di tipo 8 (estremita' pista), centro in piedi (x nord, y est) e direzione (PHD Data).</summary>
@@ -2077,13 +2108,19 @@ public sealed partial class ObjectsJob : TextureJob
     }
 
     /// <summary>stations+ils.dat del vecchio add-on con le righe delle basi tolte commentate (niente TACAN/ILS su un incrocio).</summary>
-    private static void WriteTld(string path, int level, List<(double X, double Y)> poly)
+    /// <summary>Un TLD: una quota e i poligoni con la loro percentuale, dal 100% verso l'esterno (come i TLD della Korea).</summary>
+    private static void WriteTld(string path, int level, List<(double Pct, List<(double X, double Y)> Poly)> polys)
     {
         var sb = new StringBuilder();
-        sb.Append("terrain_level_data {\r\n  terrain_level: ").Append(level).Append("\r\n  terrain_level_polygon {\r\n    terrain_leveling_percentage: 100\r\n");
-        foreach (var (x, y) in poly)
-            sb.Append("    terrain_level_point {\r\n      sim_grid_pos_x: ").Append(F(x)).Append("\r\n      sim_grid_pos_y: ").Append(F(y)).Append("\r\n    }\r\n");
-        sb.Append("  }\r\n}\r\n");
+        sb.Append("terrain_level_data {\r\n  terrain_level: ").Append(level.ToString(Ci)).Append("\r\n");
+        foreach (var (pct, poly) in polys.OrderByDescending(q => q.Pct))
+        {
+            sb.Append("  terrain_level_polygon {\r\n    terrain_leveling_percentage: ").Append(pct.ToString("0.#######", Ci)).Append("\r\n");
+            foreach (var (x, y) in poly)
+                sb.Append("    terrain_level_point {\r\n      sim_grid_pos_x: ").Append(F(x)).Append("\r\n      sim_grid_pos_y: ").Append(F(y)).Append("\r\n    }\r\n");
+            sb.Append("  }\r\n");
+        }
+        sb.Append("}\r\n");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
     }
 

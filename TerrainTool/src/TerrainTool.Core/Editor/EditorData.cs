@@ -439,7 +439,7 @@ public sealed class EditorData
     /// </summary>
     /// <summary>
     /// Spianamento completo: quota e poligoni con la loro percentuale (100 = alla quota, 66/33 = raccordi), nelle coordinate attuali
-    /// dell'obiettivo. Le basi hanno un solo poligono al 100%, i ponti uno per pezzo a terra piu' i raccordi.
+    /// dell'obiettivo. Le basi hanno il poligono al 100% e quattro anelli di raccordo (80/60/40/20), i ponti uno per pezzo a terra piu' i raccordi.
     /// </summary>
     public (double Level, List<(double Pct, List<(double X, double Y)> Poly)> Polys)? LevelingAll(EdObjective o)
     {
