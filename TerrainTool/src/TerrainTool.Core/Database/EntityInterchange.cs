@@ -131,6 +131,7 @@ public static partial class Interchange
         x.Racks();
         if (preferDestination) { x.ServiceYears(); x.DropUnknownFields(); }
         else if (copySim) SimCopy.Apply(p, x.S, x.D, dataDir);
+        else SimCopy.CheckNumbers(p);
         var added = p.Records.Where(r => x.D.Get(r.Table, r.Num) == null).ToList();
         var counts = added.GroupBy(r => r.Table).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}");
         int replaced = p.Records.Count - added.Count;
@@ -140,7 +141,7 @@ public static partial class Interchange
         if (x.SharedModels && modelMap == null)
             p.Report.Add($"Note: {dst.Name} takes its 3D models from BMS's shared Terrdata\\objects, which is never written: models that only {src.Name} has cannot be copied.");
         if (x.AnyAircraft && !copySim)
-            p.Report.Add("Note: aircraft keep their flight model, weapon and radar data numbers (Sim): both theaters are expected to use the same Sim data.");
+            p.Report.Add("Note: the Sim files are not copied: flight models, weapon and radar data must be in the destination's Sim (checked by name above).");
         return p;
     }
 

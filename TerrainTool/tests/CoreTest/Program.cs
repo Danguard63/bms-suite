@@ -74,6 +74,36 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   Expect($"BMS stock tables in {bmsObjects}: {stock.Count} issues", stock.Count == 0);
 }
 
+// numeri delle liste Sim senza "copy the Sim files": un add-on con la sua Sim (EF2000 Delta → Balkans, crash all'avvio)
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} sim numbers: {what}"); }
+  string root = Directory.CreateTempSubdirectory("simnum").FullName;
+  try {
+    TerrainTool.Core.Campaign.BmsTheater T(string name, params string[] acTypes) {
+      string sim = Path.Combine(root, name + "Sim");
+      Directory.CreateDirectory(Path.Combine(sim, "Acdata"));
+      File.WriteAllLines(Path.Combine(sim, "Acdata", "AcTypes.lst"), new[] { acTypes.Length.ToString() }.Concat(acTypes));
+      string tdf = Path.Combine(root, name + ".tdf");
+      File.WriteAllText(tdf, $"name {name}\r\nsimdatadir {name}Sim\r\n");
+      return new() { Name = name, Tdf = tdf, DataDir = root };
+    }
+    var p = new TerrainTool.Core.Database.Interchange.Plan { Src = T("Delta", "f16", "f15", "ef2000_delta"), Dst = T("Balkans", "f15", "f16") };
+    List<(string, string)> Acd(int af) => new() { ("AirframeDatIdx", af.ToString()) };
+    p.Records.Add(("ACD", 50, Acd(0)));   // f16: 0 → 1
+    p.Records.Add(("ACD", 51, Acd(1)));   // f15: 1 → 0
+    p.Records.Add(("ACD", 52, Acd(2)));   // ef2000_delta: not in Balkans, past the end of its list
+    TerrainTool.Core.Database.SimCopy.CheckNumbers(p);
+    string Af(int i) => p.Records[i].Fields.First(f => f.Field == "AirframeDatIdx").Value;
+    Expect("same name at another position is renumbered", Af(0) == "1" && Af(1) == "0");
+    Expect("a flight model missing in the destination blocks the install", p.Blocking.Count == 1 && p.Blocking[0].Contains("ef2000_delta"));
+    Expect("the problem says it is past the end of the list", p.Problems.Any(x => x.Contains("past the end")));
+    var same = new TerrainTool.Core.Database.Interchange.Plan { Src = p.Src, Dst = T("Delta2", "f16", "f15", "ef2000_delta") };
+    same.Records.Add(("ACD", 50, Acd(2)));
+    TerrainTool.Core.Database.SimCopy.CheckNumbers(same);
+    Expect("same lists: nothing changed", same.Blocking.Count == 0 && same.Records[0].Fields[0].Item2 == "2");
+  } finally { Directory.Delete(root, true); }
+}
+
 // Korea TvT (solo database compilato): la campagna si legge con il suo database, non con quello di BMS
 string tvt = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Add-On Korea TvT");
 string tvtCam = Path.Combine(tvt, "Campaign", "TvT_Start.cam");

@@ -45,6 +45,72 @@ public static class SimCopy
     /// <summary>Weapon class (SWD WpnClass) → its data list: bombs and guided bombs in Bombdata, missiles, rockets, SAMs in Misdata.</summary>
     private static string? WeaponList(int cls) => cls switch { 2 or 9 => "Bombdata", 0 or 1 or 6 or 7 or 8 => "Misdata", _ => null };
 
+    /// <summary>
+    /// Without "copy the Sim files": the numbers the copied records keep (flight model, weapon data, radar data) are positions
+    /// in the Sim lists, and the two theaters may have different lists (an add-on with a Sim of its own, such as an aircraft
+    /// mod installed as a theater). Each name is looked up in the destination's list: the same position stays, another
+    /// position is renumbered, a missing name blocks the install. A number past the end of the destination's list makes BMS
+    /// read outside it when it loads the data at start (a crash at the title screen).
+    /// </summary>
+    public static void CheckNumbers(Interchange.Plan p)
+    {
+        string srcSim = TheaterSim.SimDir(p.Src), dstSim = TheaterSim.SimDir(p.Dst);
+        if (string.Equals(Path.GetFullPath(srcSim).TrimEnd('\\', '/'), Path.GetFullPath(dstSim).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+        var kinds = new Dictionary<string, Kind>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Misdata"] = new() { Folder = "Misdata", List = "MisTypes.lst", What = "missile data" },
+            ["Bombdata"] = new() { Folder = "Bombdata", List = "BombTypes.lst", What = "bomb data" },
+            ["Radar"] = new() { Folder = "Radar", List = "RadTypes.lst", What = "radar data" },
+            ["Acdata"] = new() { Folder = "Acdata", List = "AcTypes.lst", Ext = ".txtpb", What = "flight model" },
+        };
+        foreach (var k in kinds.Values)
+        {
+            k.Src = ReadList(FindCI(Path.Combine(srcSim, k.Folder), k.List));
+            k.Dst = ReadList(FindCI(Path.Combine(dstSim, k.Folder), k.List));
+        }
+        var lines = new List<string>();
+        bool missing = false;
+        for (int i = 0; i < p.Records.Count; i++)
+        {
+            var (t, n, f) = p.Records[i];
+            string? field = null; Kind? k = null;
+            int Int(string fld) => f.FirstOrDefault(x => x.Field == fld).Value is { } v && int.TryParse(v.Trim(), NumberStyles.Integer, Ci, out int r) ? r : -1;
+            string Name() => f.FirstOrDefault(x => x.Field is "Name" or "WpnName").Value?.Trim() ?? "";
+            switch (t)
+            {
+                case "SWD": if (WeaponList(Int("WpnClass")) is { } wl) { k = kinds[wl]; field = "WpnDatIdx"; } break;
+                case "RCD": k = kinds["Radar"]; field = "RadarDatIdx"; break;
+                case "ACD": k = kinds["Acdata"]; field = "AirframeDatIdx"; break;
+            }
+            if (k == null || field == null) continue;
+            int idx = Int(field);
+            if (idx < 0) continue;
+            string label = $"{t} {n}{(Name().Length > 0 ? $" '{Name()}'" : "")}";
+            if (k.Src.Count == 0 || k.Dst.Count == 0) continue;   // a list that cannot be read: nothing to compare
+            if (idx >= k.Src.Count)
+            {
+                if (idx >= k.Dst.Count) { p.Problems.Add($"{label}: {k.What} number {idx} is past the end of {k.List} in both theaters"); p.Blocking.Add($"{label}: {k.What} number {idx} is past the end of {p.Dst.Name}'s {k.List} ({k.Dst.Count} names): BMS would crash at start"); }
+                continue;
+            }
+            string name = k.Src[idx];
+            int j = k.Dst.FindIndex(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (j == idx) continue;
+            if (j >= 0)
+            {
+                p.Records[i] = (t, n, DbOps.With(f, (field, j.ToString(Ci))));
+                lines.Add($"  {label}: {k.What} '{name}' is number {idx} in {p.Src.Name}, {j} in {p.Dst.Name}: renumbered");
+                continue;
+            }
+            missing = true;
+            string where = idx < k.Dst.Count ? $"number {idx} there is '{k.Dst[idx]}'" : $"number {idx} is past the end of its list ({k.Dst.Count} names): BMS would crash at start";
+            p.Problems.Add($"{label}: {k.What} '{name}' is not in {p.Dst.Name}'s {k.List} ({where})");
+            p.Blocking.Add($"{label}: {k.What} '{name}' of {p.Src.Name} is not in {p.Dst.Name}'s Sim ({k.List}): tick \"Copy the Sim files they need\"");
+        }
+        if (lines.Count > 0 || missing)
+            p.Report.Add($"Sim lists: {p.Src.Name} ({srcSim}) and {p.Dst.Name} ({dstSim}) have different Sim lists; the numbers were checked by name");
+        p.Report.AddRange(lines);
+    }
+
     public static void Apply(Interchange.Plan p, BmsDatabase S, BmsDatabase D, string dataDir)
     {
         string srcSim = TheaterSim.SimDir(p.Src), dstSim = TheaterSim.SimDir(p.Dst), bmsSim = Path.Combine(p.Dst.DataDir, "Sim");
@@ -77,7 +143,12 @@ public static class SimCopy
             int j = k.Dst.FindIndex(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (k.Folder == "Acdata" && IsFlyable(name))
             {
-                if (j < 0) p.Problems.Add($"{label}: flight model '{name}' is not in the destination and is not copied (flyable aircraft: BMS's own, as the developers ask)");
+                if (j < 0)
+                {
+                    p.Problems.Add($"{label}: flight model '{name}' is not in the destination and is not copied (flyable aircraft: BMS's own, as the developers ask)");
+                    // its number would point to another flight model, or past the end of the list (BMS crashes at start)
+                    p.Blocking.Add($"{label}: flight model '{name}' (an aircraft flyable in BMS) is not in {p.Dst.Name}'s AcTypes.lst and is never copied: the destination needs a Sim with BMS's flyable aircraft");
+                }
                 else if (j != idx) lines.Add($"  {label}: flight model '{name}' → {j} (the destination's own)");
                 return j >= 0 ? j : idx;
             }

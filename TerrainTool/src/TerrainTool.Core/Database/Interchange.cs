@@ -248,6 +248,7 @@ public static partial class Interchange
         if (sharedModels)
             p.Report.Add($"Note: {dst.Name} takes its 3D models from BMS's shared Terrdata\\objects, which is never written: no model or texture is copied, " +
                          $"pieces use the models {dst.Name} already has ({p.KeptModels} different from {src.Name}).");
+        SimCopy.CheckNumbers(p);   // radars of the pieces: positions in RadTypes.lst
         return p;
     }
 
