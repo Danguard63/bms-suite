@@ -130,7 +130,7 @@ public static partial class Interchange
         if (!preferDestination) x.TacticalEngagement(dataDir);
         x.Racks();
         if (preferDestination) { x.ServiceYears(); x.DropUnknownFields(); }
-        else if (copySim) SimCopy.Apply(p, x.S, x.D, dataDir);
+        else if (copySim) SimCopy.Apply(p, x.S, x.D, dataDir, (g, what) => x.MapModel(g, what));
         else SimCopy.CheckNumbers(p);
         var added = p.Records.Where(r => x.D.Get(r.Table, r.Num) == null).ToList();
         var counts = added.GroupBy(r => r.Table).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}");
@@ -370,7 +370,7 @@ public static partial class Interchange
         }
 
         /// <summary>3D model: the same if the destination has it identical, otherwise copied (with a new number when taken).</summary>
-        private int MapModel(int g, string forWhat, bool chosen = false)
+        internal int MapModel(int g, string forWhat, bool chosen = false)
         {
             if (g <= 0) return g;
             if (P.ModelMap.TryGetValue(g, out int m)) return m;

@@ -104,6 +104,39 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   } finally { Directory.Delete(root, true); }
 }
 
+// "copy the Sim files": il modello di volo copiato porta con se' il cockpit (cartella) e i modelli 3D a cui punta (*_parent)
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} flight model refs: {what}"); }
+  string root = Directory.CreateTempSubdirectory("fmrefs").FullName;
+  try {
+    TerrainTool.Core.Campaign.BmsTheater T(string name, bool ownPit, params string[] acTypes) {
+      string sim = Path.Combine(root, name, "Sim");
+      Directory.CreateDirectory(Path.Combine(sim, "Acdata"));
+      File.WriteAllLines(Path.Combine(sim, "Acdata", "AcTypes.lst"), new[] { acTypes.Length.ToString() }.Concat(acTypes));
+      Directory.CreateDirectory(Path.Combine(root, name, "Objects"));
+      string tdf = Path.Combine(root, name, name + ".tdf");
+      File.WriteAllText(tdf, $"name {name}\r\nsimdatadir {name}\\Sim\r\n" + (ownPit ? $"cockpitdir {name}\\Ckpt\r\n" : ""));
+      return new() { Name = name, Tdf = tdf, DataDir = root, ObjectDir = Path.Combine(root, name, "Objects") };
+    }
+    var src = T("Delta", true, "f16", "ef2000_delta");
+    File.WriteAllText(Path.Combine(root, "Delta", "Sim", "Acdata", "ef2000_delta.txtpb"), "airframe {\n  cockpit_name: \"EF2000\"\n  cockpit_wings_parent: 1234\n}\n");
+    Directory.CreateDirectory(Path.Combine(root, "Delta", "Ckpt", "EF2000"));
+    File.WriteAllText(Path.Combine(root, "Delta", "Ckpt", "EF2000", "3dckpit.dat"), "x");
+    foreach (bool ownPit in new[] { true, false }) {
+      var dst = T(ownPit ? "Balkans" : "Hellas", ownPit, "f16");
+      var p = new TerrainTool.Core.Database.Interchange.Plan { Src = src, Dst = dst };
+      p.Records.Add(("ACD", 60, new List<(string, string)> { ("AirframeDatIdx", "1") }));
+      var empty = TerrainTool.Core.Database.BmsDatabase.Load(dst.ObjectDir);
+      TerrainTool.Core.Database.SimCopy.Apply(p, empty, empty, root, (g, _) => g == 1234 ? 5555 : g);
+      var fm = p.Files.FirstOrDefault(f => f.Key.EndsWith("ef2000_delta.txtpb", StringComparison.OrdinalIgnoreCase));
+      Expect($"{dst.Name}: wings model renumbered in the copied .txtpb", fm.Value.Text?.Contains("cockpit_wings_parent: 5555") == true);
+      bool pitCopied = p.Files.Keys.Any(k => k.Replace('/', '\\').EndsWith(@"Ckpt\EF2000\3dckpit.dat", StringComparison.OrdinalIgnoreCase));
+      if (ownPit) Expect("own cockpitdir: the cockpit folder is copied", pitCopied);
+      else Expect("BMS's ckptart: not written, reported", !pitCopied && p.Problems.Any(x => x.Contains("EF2000") && x.Contains("never written")));
+    }
+  } finally { Directory.Delete(root, true); }
+}
+
 // Korea TvT (solo database compilato): la campagna si legge con il suo database, non con quello di BMS
 string tvt = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Add-On Korea TvT");
 string tvtCam = Path.Combine(tvt, "Campaign", "TvT_Start.cam");
@@ -111,7 +144,7 @@ if (File.Exists(tvtCam)) {
   var tdb = TerrainTool.Core.Campaign.CampaignDb.Load(new[] { Path.Combine(tvt, "TerrData", "Objects"), bmsObjects }, compiledInFirstDir: true);
   var doc = TerrainTool.Core.Campaign.CampaignDoc.Load(tvtCam, tdb.ClassOf);
   int units = doc.Units?.Units.Count ?? 0;
-  bool ok = tdb.Compiled && tdb.Ct.Count == 5261 && doc.Units?.Error == null && units == 675 && doc.Teams?.Error == null;
+  bool ok = tdb.Compiled && tdb.Ct.Count == 5347 && doc.Units?.Error == null && units == 675 && doc.Teams?.Error == null;
   if (!ok) fail++;
   Console.WriteLine($"{(ok ? "OK  " : "FAIL")} Korea TvT with its compiled database: {tdb.Ct.Count} CT, {units} units, unit error {doc.Units?.Error ?? "none"}, team error {doc.Teams?.Error ?? "none"}");
 } else Console.WriteLine("Korea TvT not installed: not checked");

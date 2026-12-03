@@ -111,7 +111,9 @@ public static class SimCopy
         p.Report.AddRange(lines);
     }
 
-    public static void Apply(Interchange.Plan p, BmsDatabase S, BmsDatabase D, string dataDir)
+    /// <param name="mapModel">3D model number of the source → number in the destination (copied with the plan when needed):
+    /// used for the models a copied flight model points to (cockpit wings, tanker boom and rings).</param>
+    public static void Apply(Interchange.Plan p, BmsDatabase S, BmsDatabase D, string dataDir, Func<int, string, int>? mapModel = null)
     {
         string srcSim = TheaterSim.SimDir(p.Src), dstSim = TheaterSim.SimDir(p.Dst), bmsSim = Path.Combine(p.Dst.DataDir, "Sim");
         if (string.Equals(Path.GetFullPath(srcSim).TrimEnd('\\', '/'), Path.GetFullPath(dstSim).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
@@ -205,11 +207,55 @@ public static class SimCopy
             if (Dds.TheaterSimData.SetSimDataDir(File.ReadAllText(p.Dst.Tdf), rel) is { } tdf) p.Files[p.Dst.Tdf] = (null, tdf);
             p.Report.Add($"Sim files: {p.Dst.Name} uses BMS's own Data\\Sim: it gets its own Sim folder {dstOut} ({c} files copied from BMS) and 'simdatadir {rel}' in its .tdf");
         }
-        foreach (var (to, (from, _)) in written) p.Files[to] = (from, null);
+        foreach (var (to, (from, what)) in written)
+        {
+            // a flight model points to its 3D cockpit (folder) and to 3D models (wings seen from the cockpit, tanker boom and rings)
+            string? text = what == "flight model" ? FlightModelRefs(p, File.ReadAllText(from), Path.GetFileNameWithoutExtension(to), mapModel, lines) : null;
+            p.Files[to] = text != null ? (null, text) : (from, null);
+        }
         foreach (var k in kinds.Values.Where(k => k.Changed))
             p.Files[Path.Combine(dstOut, k.Folder, k.List)] = (null, k.Dst.Count.ToString(Ci) + "\r\n" + string.Join("\r\n", k.Dst) + "\r\n");
         p.Report.Add($"Sim files: {written.Count} file(s) into {dstOut}" + (kinds.Values.Any(k => k.Changed) ? "; lists: " + string.Join(", ", kinds.Values.Where(k => k.Changed).Select(k => k.List)) : ""));
         p.Report.AddRange(lines);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ParentRx = new(@"^(\s*)(\w+_parent)(\s*:\s*)(-?\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+    private static readonly System.Text.RegularExpressions.Regex CockpitRx = new(@"^\s*cockpit_name\s*:\s*""([^""]*)""", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+    /// <summary>
+    /// The references of a copied flight model (.txtpb): every *_parent (cockpit_wings_parent, boom_parent, the tanker rings) is a
+    /// 3D model number, copied and renumbered like the aircraft's own models; cockpit_name is a folder of the cockpit directory
+    /// (cockpitdir of the .tdf, else BMS's Data\Art\ckptart): copied into a destination with a cockpitdir of its own, reported
+    /// when the destination uses BMS's (never written; BMS then shows another cockpit). Returns the new text, or null if unchanged.
+    /// </summary>
+    private static string? FlightModelRefs(Interchange.Plan p, string text, string fm, Func<int, string, int>? mapModel, List<string> lines)
+    {
+        string res = text;
+        if (mapModel != null)
+            res = ParentRx.Replace(text, m =>
+            {
+                int g = int.Parse(m.Groups[4].Value, Ci);
+                if (g <= 0) return m.Value;
+                int n = mapModel(g, $"{fm} {m.Groups[2].Value}");
+                if (n != g) lines.Add($"  flight model '{fm}': {m.Groups[2].Value} {g} → {n}");
+                return m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + n.ToString(Ci);
+            });
+        if (CockpitRx.Match(text) is { Success: true } c && c.Groups[1].Value.Trim() is { Length: > 0 } pit)
+        {
+            string sDir = Path.Combine(TheaterSim.CockpitDir(p.Src), pit), dDir = Path.Combine(TheaterSim.CockpitDir(p.Dst), pit);
+            if (Directory.Exists(dDir)) lines.Add($"  flight model '{fm}': cockpit '{pit}' already in {TheaterSim.CockpitDir(p.Dst)}");
+            else if (!Directory.Exists(sDir)) p.Problems.Add($"flight model '{fm}': its cockpit '{pit}' is in neither theater ({sDir}): BMS will show another cockpit");
+            else if (TheaterSim.SharedCockpits(p.Dst) || TheaterSim.Problem(p.Dst) != null)
+                p.Problems.Add($"flight model '{fm}': its cockpit '{pit}' is only in {TheaterSim.CockpitDir(p.Src)}. {p.Dst.Name} reads BMS's Data\\Art\\ckptart, which is never written: copy the folder '{pit}' there yourself (or BMS shows another cockpit)");
+            else
+            {
+                int nf = 0;
+                foreach (var f in Directory.EnumerateFiles(sDir, "*", SearchOption.AllDirectories))
+                { p.Files[Path.Combine(dDir, Path.GetRelativePath(sDir, f))] = (f, null); nf++; }
+                lines.Add($"  flight model '{fm}': cockpit '{pit}' copied into {TheaterSim.CockpitDir(p.Dst)} ({nf} files)");
+            }
+        }
+        return res != text ? res : null;
     }
 
     private static bool IsFlyable(string name) => SimLibrary.IsFlyable(name);

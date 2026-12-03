@@ -30,6 +30,30 @@ public static class TheaterSim
         return sim;
     }
 
+    /// <summary>
+    /// The theater's 3D cockpit folder: "cockpitdir" of its .tdf (relative to Data, as BMS reads it), else BMS's
+    /// Data\Art\ckptart. BMS looks for the flight model's cockpit_name there (artdir does not change it).
+    /// </summary>
+    public static string CockpitDir(BmsTheater t)
+    {
+        string dir = Path.Combine(t.DataDir, "Art", "ckptart");
+        try
+        {
+            foreach (var raw in File.ReadAllLines(t.Tdf))
+            {
+                var l = raw.Trim();
+                if (!l.StartsWith("cockpitdir", StringComparison.OrdinalIgnoreCase)) continue;
+                string v = l["cockpitdir".Length..].Trim();
+                if (v.Length > 0) dir = Path.GetFullPath(Path.Combine(t.DataDir, v.Replace('\\', Path.DirectorySeparatorChar)));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { }
+        return dir;
+    }
+
+    /// <summary>The theater reads its cockpits from BMS's own Data\Art\ckptart (no cockpitdir of its own).</summary>
+    public static bool SharedCockpits(BmsTheater t) => Same(CockpitDir(t), Path.Combine(t.DataDir, "Art", "ckptart"));
+
     private static string Norm(string p) => Path.GetFullPath(p).TrimEnd('\\', '/');
     private static bool Same(string a, string b) => string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
 
