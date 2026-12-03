@@ -153,11 +153,18 @@ public sealed class CampaignEditorWindow : Window
         var thrB = new Button { Content = "Campaign terrain (.thr)…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
             ToolTip = "The campaign's .thr (ground cover, relief, rail per km², still used by BMS 4.38 for move times, cover and 'near water'): view it, rebuild it from the New Terrain, compare it with the terrain BMS generates for the campaign" };
         // the tools in two menus (one entry per group instead of nine buttons in a row)
-        var unitTools = new List<Button> { utB, ulB, depB, adB };
+        var trimB = new Button { Content = "Trim ground units…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
+            ToolTip = "Remove a percentage of the ground units, balanced per team, per unit type and over the map: whole brigades or battalions inside the brigades; preview and undo" };
+        trimB.Click += (_, _) => OpenTrim();
+        var unitTools = new List<Button> { utB, ulB, depB, adB, trimB };
         if (_p != null) unitTools.Add(convertB);
         var unitsMenu = BmsSuiteUi.SuiteTheme.MenuButton("Units", unitTools, "Battalions and brigades, the units list, deploying divisions, the air defense plan, converting old unit types");
         var filesMenu = BmsSuiteUi.SuiteTheme.MenuButton("Theater files", new[] { stB, atcB, aiB, teB, thrB }, "Station ILS, ATC airbase voices, Campaign AI, TE lists, campaign terrain (.thr)");
         filesMenu.Margin = new Thickness(0, 0, 12, 0);
+        var timeB = new Button { Content = "Start time…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
+            ToolTip = "Day and hour the campaign or TE starts (as Mission Commander's Current Time), in the theater's local time or Zulu; the flights and moves already planned shift with it" };
+        timeB.Click += (_, _) => OpenStartTime();
+        bar.Children.Add(timeB);
         bar.Children.Add(unitsMenu);
         bar.Children.Add(filesMenu);
         thrB.Click += (_, _) => new TheaterCellsWindow(_ws) { Owner = this }.Show();
@@ -574,6 +581,34 @@ public sealed class CampaignEditorWindow : Window
             _status.Text = "Installed " + dst;
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Install", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private void OpenStartTime()
+    {
+        if (_doc == null) { MessageBox.Show(this, "Open a .cam or .tac file first.", Title); return; }
+        if (!CampaignStartTime.CanEdit(_doc)) { MessageBox.Show(this, "This file has no campaign header (.cmp) the editor can change.", Title); return; }
+        var w = new StartTimeWindow(_doc, _ws) { Owner = this };
+        w.Applied += (undo, summary) =>
+        {
+            _undo.Push(() => { undo(); FillUnits(); _map.InvalidateVisual(); RefreshProps(); });
+            MarkDirty(); FillUnits(); _map.InvalidateVisual(); RefreshProps();
+            _status.Text = summary + " (not saved yet)";
+        };
+        w.ShowDialog();
+    }
+
+    private void OpenTrim()
+    {
+        if (_doc == null) { MessageBox.Show(this, "Open a .cam or .tac file first.", Title); return; }
+        if (_doc.Units is not { Error: null }) { MessageBox.Show(this, "The units of this file cannot be read.", Title); return; }
+        var w = new TrimUnitsWindow(_doc, _unitDb) { Owner = this };
+        w.Applied += (undo, summary) =>
+        {
+            _undo.Push(() => { undo(); FillUnits(); _map.InvalidateVisual(); RefreshProps(); });
+            MarkDirty(); FillUnits(); _map.InvalidateVisual(); RefreshProps();
+            _status.Text = summary + " (not saved yet)";
+        };
+        w.ShowDialog();
     }
 
     private void MarkDirty()
