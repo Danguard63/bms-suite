@@ -243,7 +243,9 @@ public static class SimCopy
         if (CockpitRx.Match(text) is { Success: true } c && c.Groups[1].Value.Trim() is { Length: > 0 } pit)
         {
             string sDir = Path.Combine(TheaterSim.CockpitDir(p.Src), pit), dDir = Path.Combine(TheaterSim.CockpitDir(p.Dst), pit);
-            if (Directory.Exists(dDir)) lines.Add($"  flight model '{fm}': cockpit '{pit}' already in {TheaterSim.CockpitDir(p.Dst)}");
+            // several variants share one cockpit: said (and copied) once
+            if (lines.Concat(p.Problems).Any(l => l.Contains($"cockpit '{pit}'"))) { }
+            else if (Directory.Exists(dDir)) lines.Add($"  flight model '{fm}': cockpit '{pit}' already in {TheaterSim.CockpitDir(p.Dst)}");
             else if (!Directory.Exists(sDir)) p.Problems.Add($"flight model '{fm}': its cockpit '{pit}' is in neither theater ({sDir}): BMS will show another cockpit");
             else if (TheaterSim.SharedCockpits(p.Dst) || TheaterSim.Problem(p.Dst) != null)
                 p.Problems.Add($"flight model '{fm}': its cockpit '{pit}' is only in {TheaterSim.CockpitDir(p.Src)}. {p.Dst.Name} reads BMS's Data\\Art\\ckptart, which is never written: copy the folder '{pit}' there yourself (or BMS shows another cockpit)");
