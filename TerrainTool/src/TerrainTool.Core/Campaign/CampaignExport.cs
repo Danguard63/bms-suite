@@ -30,7 +30,7 @@ public static class CampaignExport
     internal static string Id(VuId id) => id.IsNull ? "" : id.ToString();
     private static string N(long v) => v.ToString(Ci);
 
-    public static List<Dictionary<string, string>> Rows(CampaignDoc d, CampaignDb db, ExportTable t)
+    public static List<Dictionary<string, string>> Rows(CampaignDoc d, CampaignDb? db, ExportTable t)
     {
         var rows = new List<Dictionary<string, string>>();
         if (t == ExportTable.Objectives)
@@ -38,7 +38,7 @@ public static class CampaignExport
                 rows.Add(new()
                 {
                     ["Id"] = Id(o.Id), ["CampId"] = N(o.CampId), ["Type"] = N(o.Type - 100),
-                    ["TypeName"] = CampaignValidator.TypeName(db.ObjectiveType(o.Type)), ["Name"] = o.Name,
+                    ["TypeName"] = db == null ? "" : CampaignValidator.TypeName(db.ObjectiveType(o.Type)), ["Name"] = o.Name,
                     ["X"] = N(o.X), ["Y"] = N(o.Y), ["Parent"] = Id(o.Parent), ["Links"] = string.Join(" ", o.Links.Select(l => Id(l.To))),
                     ["Owner"] = N(o.Owner), ["FirstOwner"] = N(o.FirstOwner), ["Priority"] = N(o.Priority), ["Line"] = N(o.Line),
                 });
@@ -48,7 +48,7 @@ public static class CampaignExport
                 bool ground = u.IsGround, bn = u.Kind == UnitKind.Battalion;
                 rows.Add(new()
                 {
-                    ["Id"] = Id(u.Id), ["Kind"] = u.Kind.ToString(), ["Type"] = N(u.Type - 100), ["TypeName"] = db.UnitTypeName(u.Type),
+                    ["Id"] = Id(u.Id), ["Kind"] = u.Kind.ToString(), ["Type"] = N(u.Type - 100), ["TypeName"] = db?.UnitTypeName(u.Type) ?? "",
                     ["NameId"] = N(u.NameId), ["Parent"] = Id(u.Parent), ["Elements"] = string.Join(" ", u.Elements.Select(Id)),
                     ["Squadron"] = Id(u.Squadron), ["Airbase"] = Id(u.Airbase), ["Mission"] = u.Kind == UnitKind.Flight ? u.MissionName : "",
                     ["Owner"] = N(u.Owner), ["X"] = N(u.X), ["Y"] = N(u.Y),

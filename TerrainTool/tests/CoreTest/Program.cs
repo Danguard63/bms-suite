@@ -154,6 +154,62 @@ if (File.Exists(kktoCam)) {
     Expect("export: csv header", File.ReadLines(F(CC.ExportTable.Units, CC.ExportFormat.Csv)).First().TrimStart('﻿') == string.Join(",", CC.CampaignExport.Columns(CC.ExportTable.Units)));
     var xo = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));
     Expect("export: xml rows", xo.Root!.Name.LocalName == "Objectives" && xo.Root.Elements().Count() == xd.Objectives.Count);
+
+    // import: the untouched export changes nothing
+    foreach (var t in new[] { CC.ExportTable.Objectives, CC.ExportTable.Units })
+      foreach (var f in new[] { CC.ExportFormat.Xml, CC.ExportFormat.Csv }) {
+        var pl = CC.CampaignImport.Plan(xd, t, F(t, f));
+        Expect($"import: untouched export gives 0 changes ({t} {f})", pl.Changes.Count == 0 && pl.Skipped.Count == 0);
+      }
+    // a CSV as Excel saves it in Europe (';'), with edited values
+    var cols = CC.CampaignExport.Columns(CC.ExportTable.Units);
+    string Cell(string v) => v.IndexOfAny(new[] { ';', '"' }) < 0 ? v : "\"" + v.Replace("\"", "\"\"") + "\"";
+    string SemiCsv(List<Dictionary<string, string>> rs, string name) {
+      string p = Path.Combine(xdir, name);
+      File.WriteAllLines(p, new[] { string.Join(";", cols) }.Concat(rs.Select(r => string.Join(";", cols.Select(c => Cell(r[c]))))));
+      return p;
+    }
+    var units = xd.Units!.Units;
+    var bn = units.First(u => u.Kind == CC.UnitKind.Battalion && u.X > 1 && u.X < xd.TheaterSizeX - 2);
+    var br = units.First(u => u.Kind == CC.UnitKind.Brigade);
+    byte otherTeam = (byte)Enumerable.Range(1, xd.Teams!.Teams.Count - 1).First(i => i != br.Owner);
+    var (oOrders, oMorale, oX, oOwner) = (bn.Orders, bn.Morale, bn.X, br.Owner);
+    var rows = CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units);
+    var rb = rows.First(r => r["Id"] == bn.Id.ToString()); var rr = rows.First(r => r["Id"] == br.Id.ToString());
+    rb["Orders"] = ((bn.Orders + 1) % 12).ToString(); rb["Morale"] = ((bn.Morale + 10) % 101).ToString(); rb["X"] = (bn.X + 1).ToString();
+    rr["Owner"] = otherTeam.ToString();
+    string edited = SemiCsv(rows, "edited.csv");
+    var plan = CC.CampaignImport.Plan(xd, CC.ExportTable.Units, edited);
+    Expect("import: csv changes apply (4 changes)", plan.Changes.Count == 4 && plan.Skipped.Count == 0);
+    var undo = CC.CampaignImport.Apply(xd, plan);
+    Expect("import: csv changes apply (values)", bn.Orders == (oOrders + 1) % 12 && bn.Morale == (oMorale + 10) % 101 && bn.X == oX + 1 && br.Owner == otherTeam);
+    undo();
+    Expect("import: undo restores", bn.Orders == oOrders && bn.Morale == oMorale && bn.X == oX && br.Owner == oOwner);
+    // invalid values and unknown rows
+    rows = CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units);
+    rb = rows.First(r => r["Id"] == bn.Id.ToString());
+    rb["Owner"] = "99"; rb["Division"] = (bn.Division + 1).ToString();
+    var ghost = new Dictionary<string, string>(rb) { ["Id"] = "9:999999" };
+    rows.Add(ghost);
+    plan = CC.CampaignImport.Plan(xd, CC.ExportTable.Units, SemiCsv(rows, "invalid.csv"));
+    Expect("import: invalid values skipped", plan.Changes.Count == 1 && plan.Changes[0].Field == "Division" && plan.Skipped.Any(s => s.Contains("is not a team")));
+    Expect("import: unknown id listed", plan.Skipped.Any(s => s.Contains("unknown Id 9:999999")));
+    bool refused = false;
+    try { CC.CampaignImport.Plan(xd, CC.ExportTable.Objectives, edited); } catch (InvalidDataException) { refused = true; }
+    Expect("import: wrong table refused", refused);
+    // saved and reloaded
+    if (xd.CanEditObjectives) {
+      var xml = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));
+      var first = xml.Root!.Elements().First();
+      string oid = first.Element("Id")!.Value; int prio = (int.Parse(first.Element("Priority")!.Value) + 7) % 256;
+      first.Element("Priority")!.Value = prio.ToString();
+      string px = Path.Combine(xdir, "prio.xml"); xml.Save(px);
+      var fresh = CC.CampaignDoc.Load(kktoCam, xdb.ClassOf);
+      CC.CampaignImport.Apply(fresh, CC.CampaignImport.Plan(fresh, CC.ExportTable.Objectives, px));
+      string saved = Path.Combine(xdir, "saved.cam"); fresh.Save(saved);
+      var back = CC.CampaignDoc.Load(saved, xdb.ClassOf);
+      Expect("import: saved and reloaded", back.Objectives.First(o => o.Id.ToString() == oid).Priority == prio);
+    } else Console.WriteLine("Save0.cam has no objectives of its own: save test skipped");
   } finally { Directory.Delete(xdir, true); }
 } else Console.WriteLine("Korea KTO Save0.cam not installed: export / import not checked");
 
