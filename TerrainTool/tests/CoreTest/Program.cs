@@ -152,6 +152,10 @@ if (File.Exists(kktoCam)) {
     Expect("export: objectives rows", CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Objectives).Count == xd.Objectives.Count);
     Expect("export: units rows", CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units).Count == xd.Units!.Units.Count);
     Expect("export: csv header", File.ReadLines(F(CC.ExportTable.Units, CC.ExportFormat.Csv)).First().TrimStart('﻿') == string.Join(",", CC.CampaignExport.Columns(CC.ExportTable.Units)));
+    var urows = CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units);
+    Expect("export: OrdersName column (name for ground units, empty for the others)",
+      CC.CampaignExport.Columns(CC.ExportTable.Units).Contains("OrdersName") && !CC.CampaignExport.Editable(CC.ExportTable.Units).Contains("OrdersName")
+      && xd.Units!.Units.Zip(urows).All(p => p.Second["OrdersName"] == (p.First.IsGround ? CC.CampUnit.OrdersName(p.First.Orders) : "")));
     var xo = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));
     Expect("export: xml rows", xo.Root!.Name.LocalName == "Objectives" && xo.Root.Elements().Count() == xd.Objectives.Count);
 

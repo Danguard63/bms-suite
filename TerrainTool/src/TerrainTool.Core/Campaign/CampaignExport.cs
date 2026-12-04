@@ -20,7 +20,7 @@ public static class CampaignExport
         { "Id", "CampId", "Type", "TypeName", "Name", "X", "Y", "Parent", "Links", "Owner", "FirstOwner", "Priority", "Line" };
     private static readonly string[] UnitCols =
         { "Id", "Kind", "Type", "TypeName", "NameId", "Parent", "Elements", "Squadron", "Airbase", "Mission",
-          "Owner", "X", "Y", "Orders", "Division", "AssignedObjective", "Supply", "Fatigue", "Morale" };
+          "Owner", "X", "Y", "Orders", "OrdersName", "Division", "AssignedObjective", "Supply", "Fatigue", "Morale" };
     private static readonly HashSet<string> ObjEdit = new() { "Owner", "FirstOwner", "Priority", "Line" };
     private static readonly HashSet<string> UnitEdit = new() { "Owner", "X", "Y", "Orders", "Division", "AssignedObjective", "Supply", "Fatigue", "Morale" };
 
@@ -52,7 +52,7 @@ public static class CampaignExport
                     ["NameId"] = N(u.NameId), ["Parent"] = Id(u.Parent), ["Elements"] = string.Join(" ", u.Elements.Select(Id)),
                     ["Squadron"] = Id(u.Squadron), ["Airbase"] = Id(u.Airbase), ["Mission"] = u.Kind == UnitKind.Flight ? u.MissionName : "",
                     ["Owner"] = N(u.Owner), ["X"] = N(u.X), ["Y"] = N(u.Y),
-                    ["Orders"] = ground ? N(u.Orders) : "", ["Division"] = ground ? N(u.Division) : "",
+                    ["Orders"] = ground ? N(u.Orders) : "", ["OrdersName"] = ground ? CampUnit.OrdersName(u.Orders) : "", ["Division"] = ground ? N(u.Division) : "",
                     ["AssignedObjective"] = ground ? Id(u.AssignedObj) : "",
                     ["Supply"] = bn ? N(u.Supply) : "", ["Fatigue"] = bn ? N(u.Fatigue) : "", ["Morale"] = bn ? N(u.Morale) : "",
                 });
