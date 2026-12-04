@@ -16,7 +16,9 @@ Only the BMS Suite's own programs and libraries, built from this repository by G
 
 The third-party libraries shipped with them (GDAL and its libraries, HelixToolkit, SharpDX, NVorbis, SpeexSharp,
 Microsoft runtime files; see [CREDITS.md](../CREDITS.md)) are open source or Microsoft redistributables and are included
-as they are, not signed with this certificate.
+as they are, not signed with this certificate. The Microsoft files (Visual C++ runtime, and `msodbcsql17.dll`, the
+Microsoft ODBC Driver 17 that the GDAL build of the MaxRev.Gdal package links to) come with that package and are
+already signed by Microsoft.
 
 Every signing request is approved by hand. The list of files and the build settings SignPath checks are in
 [docs/signpath/artifact-configuration.xml](signpath/artifact-configuration.xml).
