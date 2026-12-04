@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -15,7 +16,7 @@ public sealed class ExportImportWindow : Window
     /// <summary>Undo and summary, after Apply.</summary>
     public event Action<Action, string>? Applied;
 
-    public ExportImportWindow(CampaignDoc d, CampaignDb db, bool autoLines)
+    public ExportImportWindow(CampaignDoc d, CampaignDb db, bool autoLines, string folder)
     {
         Title = "Export / import – " + System.IO.Path.GetFileName(d.Path);
         Width = 720; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
@@ -46,9 +47,16 @@ public sealed class ExportImportWindow : Window
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4) };
         var exportB = new Button { Content = "Export…", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(0, 0, 10, 0) };
-        var importB = new Button { Content = "Import…", Padding = new Thickness(14, 3, 14, 3) };
-        buttons.Children.Add(exportB); buttons.Children.Add(importB);
+        var importB = new Button { Content = "Import…", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(0, 0, 10, 0) };
+        var folderB = new Button { Content = "Open folder", Padding = new Thickness(14, 3, 14, 3), ToolTip = folder };
+        buttons.Children.Add(exportB); buttons.Children.Add(importB); buttons.Children.Add(folderB);
+        folderB.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+        };
         root.Children.Add(buttons);
+        root.Children.Add(Txt("Files of this theater: " + folder));
 
         root.Children.Add(new TextBlock { Text = "Preview", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
         var preview = new TextBox { IsReadOnly = true, Height = 220, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas") };
@@ -69,6 +77,7 @@ public sealed class ExportImportWindow : Window
             {
                 FileName = $"{System.IO.Path.GetFileNameWithoutExtension(d.Path)}_{t.ToString().ToLowerInvariant()}.{(xml ? "xml" : "csv")}",
                 Filter = xml ? "XML file|*.xml" : "CSV file|*.csv",
+                InitialDirectory = Directory.CreateDirectory(folder).FullName,
             };
             if (dlg.ShowDialog(this) != true) return;
             try
@@ -80,7 +89,7 @@ public sealed class ExportImportWindow : Window
         };
         importB.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Filter = "Campaign Editor export (*.xml;*.csv)|*.xml;*.csv" };
+            var dlg = new OpenFileDialog { Filter = "Campaign Editor export (*.xml;*.csv)|*.xml;*.csv", InitialDirectory = Directory.CreateDirectory(folder).FullName };
             if (dlg.ShowDialog(this) != true) return;
             plan = null; ok.IsEnabled = false;
             try

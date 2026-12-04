@@ -619,7 +619,8 @@ public sealed class CampaignEditorWindow : Window
     {
         if (_doc == null) { MessageBox.Show(this, "Open a .cam or .tac file first.", Title); return; }
         if (_doc.Units is not { Error: null }) { MessageBox.Show(this, "The units of this file cannot be read.", Title); return; }
-        var w = new ExportImportWindow(_doc, _unitDb, _autoLines.IsChecked == true) { Owner = this };
+        var w = new ExportImportWindow(_doc, _unitDb, _autoLines.IsChecked == true,
+            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_ws.EditsFolder))!, "Exports")) { Owner = this };
         w.Applied += (undo, summary) =>
         {
             _undo.Push(() => { undo(); FillUnits(); _map.InvalidateVisual(); RefreshProps(); });
