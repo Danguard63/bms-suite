@@ -165,6 +165,10 @@ public sealed class CampaignEditorWindow : Window
             ToolTip = "Day and hour the campaign or TE starts (as Mission Commander's Current Time), in the theater's local time or Zulu; the flights and moves already planned shift with it" };
         timeB.Click += (_, _) => OpenStartTime();
         bar.Children.Add(timeB);
+        var xiB = new Button { Content = "Export / import…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
+            ToolTip = "Objectives and units to XML or CSV (spreadsheet); import a changed file back: matched by Id, only the editable fields change, preview and undo" };
+        xiB.Click += (_, _) => OpenExportImport();
+        bar.Children.Add(xiB);
         bar.Children.Add(unitsMenu);
         bar.Children.Add(filesMenu);
         thrB.Click += (_, _) => new TheaterCellsWindow(_ws) { Owner = this }.Show();
@@ -602,6 +606,20 @@ public sealed class CampaignEditorWindow : Window
         if (_doc == null) { MessageBox.Show(this, "Open a .cam or .tac file first.", Title); return; }
         if (_doc.Units is not { Error: null }) { MessageBox.Show(this, "The units of this file cannot be read.", Title); return; }
         var w = new TrimUnitsWindow(_doc, _unitDb) { Owner = this };
+        w.Applied += (undo, summary) =>
+        {
+            _undo.Push(() => { undo(); FillUnits(); _map.InvalidateVisual(); RefreshProps(); });
+            MarkDirty(); FillUnits(); _map.InvalidateVisual(); RefreshProps();
+            _status.Text = summary + " (not saved yet)";
+        };
+        w.ShowDialog();
+    }
+
+    private void OpenExportImport()
+    {
+        if (_doc == null) { MessageBox.Show(this, "Open a .cam or .tac file first.", Title); return; }
+        if (_doc.Units is not { Error: null }) { MessageBox.Show(this, "The units of this file cannot be read.", Title); return; }
+        var w = new ExportImportWindow(_doc, _unitDb) { Owner = this };
         w.Applied += (undo, summary) =>
         {
             _undo.Push(() => { undo(); FillUnits(); _map.InvalidateVisual(); RefreshProps(); });
