@@ -11,7 +11,7 @@
     <ApplicationIcon>BMSSuite.ico</ApplicationIcon>
     <RootNamespace>BMSSuite</RootNamespace>
     <StartupObject>BMSSuite.App</StartupObject>
-    <Product>BMS Suite</Product>
+    <AssemblyTitle>BMS Suite</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

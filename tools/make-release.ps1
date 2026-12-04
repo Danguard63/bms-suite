@@ -5,9 +5,11 @@
 #   dist\BMSSuite-<version>.zip                 the same, zipped
 # Needs the .NET 8 SDK. Usage (from the repository folder):
 #   powershell -ExecutionPolicy Bypass -File tools\make-release.ps1 -Version 0.1.0
+# -NoZip builds only the folder (the release workflow signs it first, then zips it: docs\CODE_SIGNING.md).
 param(
     [string]$Version = "0.1.0",
-    [string]$Out = "dist"
+    [string]$Out = "dist",
+    [switch]$NoZip
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -57,6 +59,7 @@ Copy-Item -Force "CREDITS.md" (Join-Path $pkg "CREDITS.md")
 if (Test-Path "docs\BMS-Suite-User-Guide.pdf") { Copy-Item -Force "docs\BMS-Suite-User-Guide.pdf" (Join-Path $pkg "BMS-Suite-User-Guide.pdf") }
 if (Test-Path "LICENSE") { Copy-Item -Force "LICENSE" (Join-Path $pkg "LICENSE.txt") }
 
+if ($NoZip) { Write-Host "Package folder: $pkg"; return }
 $zip = Join-Path $Out "BMSSuite-$Version.zip"
 Compress-Archive -Path $pkg -DestinationPath $zip -CompressionLevel Optimal
 Write-Host "Package: $zip"

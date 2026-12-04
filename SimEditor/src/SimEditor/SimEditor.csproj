@@ -11,7 +11,7 @@
     <ApplicationIcon>SimEditor.ico</ApplicationIcon>
     <RootNamespace>SimEditor</RootNamespace>
     <StartupObject>SimEditor.App</StartupObject>
-    <Product>BMS Sim Editor</Product>
+    <AssemblyTitle>BMS Sim Editor</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

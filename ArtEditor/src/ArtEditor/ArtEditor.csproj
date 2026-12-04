@@ -11,7 +11,7 @@
     <ApplicationIcon>ArtEditor.ico</ApplicationIcon>
     <RootNamespace>ArtEditor</RootNamespace>
     <StartupObject>ArtEditor.App</StartupObject>
-    <Product>BMS Art Editor</Product>
+    <AssemblyTitle>BMS Art Editor</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

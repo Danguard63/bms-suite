@@ -24,6 +24,9 @@ One main menu (`BMSSuite.exe`) starts every program on the theater you are worki
 2. Unzip it into a folder you can write to, for example `C:\BMS Suite` (not inside `Program Files`, not inside BMS).
 3. Start `BMSSuite.exe`.
 
+If Windows says it cannot open a program or that it may be unsafe, right-click the zip → Properties → **Unblock** before
+unzipping it (or run `Get-ChildItem -Recurse | Unblock-File` in the BMS Suite folder). See also the code signing policy below.
+
 Needs Windows 10/11 x64 and the **.NET 8 Desktop Runtime** (free, from Microsoft:
 https://dotnet.microsoft.com/download/dotnet/8.0 → ".NET Desktop Runtime" x64). Windows asks to install it the first time if it is missing.
 
@@ -37,6 +40,12 @@ https://dotnet.microsoft.com/download/dotnet/8.0 → ".NET Desktop Runtime" x64)
   and each program has a **Restore**. The main menu lists every backup.
 - Close BMS before installing anything into it. **Back up your BMS `Data` folder** before you start editing.
 - The Korea art (`Data\Art`) and the shared objects (`Data\Terrdata\objects`) of BMS are never changed.
+
+## Code signing policy
+
+The release programs are signed: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/). What is signed, who approves each release and the privacy policy:
+[docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
 
 ## Build from source
 

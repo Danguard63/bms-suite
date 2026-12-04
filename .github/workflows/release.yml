@@ -1,7 +1,10 @@
 name: Build and release
 
 # every push to main builds the package (download it from the run's "Artifacts");
-# publishing a release (tag like v0.1.0) builds it again and attaches the zip to the release
+# publishing a release (tag like v0.1.0) builds it again, has the programs signed (SignPath, see docs/CODE_SIGNING.md)
+# and attaches the zip to the release.
+# Signing runs only when the repository variable SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN are set;
+# without them the release is built unsigned, as before.
 on:
   push:
     branches: [main]
@@ -11,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -33,9 +37,45 @@ jobs:
         shell: pwsh
         run: dotnet run --project TerrainTool\tests\CoreTest\CoreTest.csproj -c Release
 
-      - name: Build the package
+      - name: Build the package folder
         shell: pwsh
-        run: .\tools\make-release.ps1 -Version ${{ steps.ver.outputs.version }}
+        run: .\tools\make-release.ps1 -Version ${{ steps.ver.outputs.version }} -NoZip
+
+      # the programs are signed only for a published release (every signing request is approved by hand in SignPath)
+      - name: Upload the unsigned programs
+        id: unsigned
+        if: github.event_name == 'release' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: BMSSuite-${{ steps.ver.outputs.version }}-unsigned
+          path: dist/BMS Suite
+
+      - name: Sign the programs (SignPath)
+        if: github.event_name == 'release' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: 'bms-suite'
+          signing-policy-slug: 'release-signing'
+          artifact-configuration-slug: 'bms-suite-package'
+          github-artifact-id: '${{ steps.unsigned.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 86400
+          output-artifact-directory: 'dist/signed'
+          parameters: |
+            version: ${{ toJSON(steps.ver.outputs.version) }}
+
+      - name: Zip the package
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          if (Test-Path 'dist/signed') {
+            # the signed files replace the unsigned ones (same layout as dist/BMS Suite)
+            Copy-Item -Recurse -Force 'dist/signed/*' 'dist/BMS Suite/'
+            Get-ChildItem 'dist/BMS Suite' -Recurse -Include *.exe | ForEach-Object { "{0}: {1}" -f $_.Name, (Get-AuthenticodeSignature $_.FullName).Status }
+          }
+          Compress-Archive -Path 'dist/BMS Suite' -DestinationPath "dist/BMSSuite-$v.zip" -CompressionLevel Optimal
 
       - uses: actions/upload-artifact@v4
         with:

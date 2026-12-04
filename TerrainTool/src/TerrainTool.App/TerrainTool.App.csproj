@@ -10,7 +10,7 @@
     <AssemblyName>TerrainTool</AssemblyName>
     <ApplicationIcon>TerrainTool.ico</ApplicationIcon>
     <RootNamespace>TerrainTool.App</RootNamespace>
-    <Product>BMS New Terrain Tool</Product>
+    <AssemblyTitle>BMS New Terrain Tool</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

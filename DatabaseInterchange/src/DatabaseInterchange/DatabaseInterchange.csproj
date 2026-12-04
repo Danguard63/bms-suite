@@ -11,7 +11,7 @@
     <ApplicationIcon>DatabaseInterchange.ico</ApplicationIcon>
     <RootNamespace>DatabaseInterchange</RootNamespace>
     <StartupObject>DatabaseInterchange.App</StartupObject>
-    <Product>BMS Database Interchange</Product>
+    <AssemblyTitle>BMS Database Interchange</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

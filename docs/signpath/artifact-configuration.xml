@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration of the BMS Suite release package (paste it into SignPath: project "bms-suite",
+  artifact configuration "bms-suite-package"). The artifact is the folder dist\BMS Suite uploaded by
+  .github/workflows/release.yml, so paths start at that folder.
+  Only the BMS Suite's own programs and libraries are signed; the third-party libraries shipped with them
+  (GDAL, HelixToolkit, SharpDX, NVorbis, SpeexSharp, Microsoft runtime files: see CREDITS.md) are left as they are.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="BMS Suite" product-version="${version}">
+      <include path="BMSSuite.exe" />
+      <include path="Programs/ArtEditor/ArtEditor.exe" />
+      <include path="Programs/ArtEditor/ArtEditor.dll" />
+      <include path="Programs/CampaignEditor/CampaignEditor.exe" />
+      <include path="Programs/CampaignEditor/CampaignEditor.dll" />
+      <include path="Programs/DatabaseInterchange/DatabaseInterchange.exe" />
+      <include path="Programs/DatabaseInterchange/DatabaseInterchange.dll" />
+      <include path="Programs/ModelEditor/ModelEditor.exe" />
+      <include path="Programs/ModelEditor/ModelEditor.dll" />
+      <include path="Programs/ObjectiveStudio/ObjectiveStudio.exe" />
+      <include path="Programs/ObjectiveStudio/ObjectiveStudio.dll" />
+      <include path="Programs/SimEditor/SimEditor.exe" />
+      <include path="Programs/SimEditor/SimEditor.dll" />
+      <include path="Programs/TerrainTool/TerrainTool.exe" />
+      <include path="Programs/TerrainTool/TerrainTool.dll" />
+      <include path="Programs/TerrainTool/TerrainTool.Gis.dll" />
+      <include path="Programs/UnitsConverter/UnitsConverter.exe" />
+      <include path="Programs/UnitsConverter/UnitsConverter.dll" />
+      <!-- the shared library is in every program's folder -->
+      <include path="Programs/*/TerrainTool.Core.dll" min-matches="8" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

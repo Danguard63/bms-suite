@@ -11,7 +11,7 @@
     <ApplicationIcon>ModelEditor.ico</ApplicationIcon>
     <RootNamespace>ModelEditor</RootNamespace>
     <StartupObject>ModelEditor.App</StartupObject>
-    <Product>BMS Model Editor</Product>
+    <AssemblyTitle>BMS Model Editor</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

@@ -3,5 +3,11 @@
        a build made on this machine stays 0.0.0-dev and the programs show "dev build". -->
   <PropertyGroup>
     <Version>0.0.0-dev</Version>
+    <!-- the same product name and version in every program and library: code signing (docs/CODE_SIGNING.md) checks them.
+         Each program keeps its own name as AssemblyTitle (file description). -->
+    <Product>BMS Suite</Product>
+    <Company>Danguard63</Company>
+    <Copyright>Copyright (C) 2026 Danguard63, GNU GPL v3</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>

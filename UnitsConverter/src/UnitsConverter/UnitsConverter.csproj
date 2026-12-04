@@ -11,7 +11,7 @@
     <ApplicationIcon>UnitsConverter.ico</ApplicationIcon>
     <RootNamespace>UnitsConverter</RootNamespace>
     <StartupObject>UnitsConverter.App</StartupObject>
-    <Product>BMS 4.37 Units Converter</Product>
+    <AssemblyTitle>BMS 4.37 Units Converter</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>
