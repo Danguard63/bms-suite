@@ -122,17 +122,22 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     var src = T("Delta", true, "f16", "ef2000_delta");
     File.WriteAllText(Path.Combine(root, "Delta", "Sim", "Acdata", "ef2000_delta.txtpb"), "airframe {\n  cockpit_name: \"EF2000\"\n  cockpit_wings_parent: 1234\n}\n");
     Directory.CreateDirectory(Path.Combine(root, "Delta", "Ckpt", "EF2000"));
-    File.WriteAllText(Path.Combine(root, "Delta", "Ckpt", "EF2000", "3dckpit.dat"), "x");
+    File.WriteAllText(Path.Combine(root, "Delta", "Ckpt", "EF2000", "3dckpit.dat"), "cockpitmodel 11000; // the main 3d cockpit model\ncockpitmodel2 11001;\ncockpitlegsmodel 2015; // F-16 legs\n");
     foreach (bool ownPit in new[] { true, false }) {
       var dst = T(ownPit ? "Balkans" : "Hellas", ownPit, "f16");
       var p = new TerrainTool.Core.Database.Interchange.Plan { Src = src, Dst = dst };
       p.Records.Add(("ACD", 60, new List<(string, string)> { ("AirframeDatIdx", "1") }));
       var empty = TerrainTool.Core.Database.BmsDatabase.Load(dst.ObjectDir);
-      TerrainTool.Core.Database.SimCopy.Apply(p, empty, empty, root, (g, _) => g == 1234 ? 5555 : g);
+      TerrainTool.Core.Database.SimCopy.Apply(p, empty, empty, root, (g, _) => g switch { 1234 => 5555, 11000 => 27000, 11001 => 27001, _ => g });
       var fm = p.Files.FirstOrDefault(f => f.Key.EndsWith("ef2000_delta.txtpb", StringComparison.OrdinalIgnoreCase));
       Expect($"{dst.Name}: wings model renumbered in the copied .txtpb", fm.Value.Text?.Contains("cockpit_wings_parent: 5555") == true);
       bool pitCopied = p.Files.Keys.Any(k => k.Replace('/', '\\').EndsWith(@"Ckpt\EF2000\3dckpit.dat", StringComparison.OrdinalIgnoreCase));
       if (ownPit) Expect("own cockpitdir: the cockpit folder is copied", pitCopied);
+      if (ownPit) {
+        var dat = p.Files.FirstOrDefault(f => Path.GetFileName(f.Key).Equals("3dckpit.dat", StringComparison.OrdinalIgnoreCase)).Value.Text ?? "";
+        Expect("3dckpit.dat: the cockpit's own 3D models are copied and renumbered (BMS crashed on a missing 11000)",
+          dat.Contains("cockpitmodel 27000;") && dat.Contains("cockpitmodel2 27001;") && dat.Contains("cockpitlegsmodel 2015;"));
+      }
       else Expect("BMS's ckptart: not written, reported", !pitCopied && p.Problems.Any(x => x.Contains("EF2000") && x.Contains("never written")));
     }
   } finally { Directory.Delete(root, true); }
@@ -149,6 +154,22 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     if (!ok) fail++;
     Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: squadron types come with their flight types (6014+6013, 6017+6016)");
   } else Console.WriteLine("EF2000 DELTA test data not found: interchange flight types not checked");
+}
+// Interchange: a texture a copied model names but nobody has (EF2000 cockpit, KoreaObj 9999) is reported, the plan is still written
+{
+  string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
+  if (Directory.Exists(efData) && Directory.Exists(bmsData)) {
+    var es = TerrainTool.Core.Campaign.BmsTheater.List(efData).First();
+    var ed = TerrainTool.Core.Campaign.BmsTheater.List(bmsData).First(t => t.Name.Contains("Israel", StringComparison.OrdinalIgnoreCase));
+    var ep = TerrainTool.Core.Database.Interchange.MakeEntities(es, ed, bmsData, new List<int> { 6012 }, copySim: true);
+    string w = Directory.CreateTempSubdirectory("efwrite").FullName;
+    bool wrote = true;
+    try { TerrainTool.Core.Database.Interchange.Write(ep, w, Path.Combine(w, "out")); } catch (FileNotFoundException) { wrote = false; }
+    finally { Directory.Delete(w, true); }
+    bool ok = wrote && ep.Problems.Any(x => x.Contains("9999.dds"));
+    if (!ok) fail++;
+    Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: a texture nobody has is reported, the plan is written (EF2000 cockpit, 9999.dds)");
+  } else Console.WriteLine("EF2000 DELTA test data not found: missing texture not checked");
 }
 // Launcher: a program Windows refuses to start gets an explanation (Dardo_01: CampaignEditor.exe "cannot access")
 {

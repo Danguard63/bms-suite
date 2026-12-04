@@ -253,10 +253,35 @@ public static class SimCopy
             {
                 int nf = 0;
                 foreach (var f in Directory.EnumerateFiles(sDir, "*", SearchOption.AllDirectories))
-                { p.Files[Path.Combine(dDir, Path.GetRelativePath(sDir, f))] = (f, null); nf++; }
+                {
+                    string to = Path.Combine(dDir, Path.GetRelativePath(sDir, f));
+                    // 3dckpit*.dat names the cockpit's own 3D models (cockpitmodel 11000; ...): they are copied (and renumbered)
+                    // like the wings, or BMS crashes building the 3D cockpit (ObjectInstance, divide by zero on a missing model)
+                    string? dat = mapModel != null && Path.GetFileName(f).StartsWith("3dckpit", StringComparison.OrdinalIgnoreCase)
+                                  && f.EndsWith(".dat", StringComparison.OrdinalIgnoreCase) ? CockpitModels(File.ReadAllText(f), $"{fm} cockpit '{pit}'", mapModel, lines) : null;
+                    p.Files[to] = dat != null ? (null, dat) : (f, null);
+                    nf++;
+                }
                 lines.Add($"  flight model '{fm}': cockpit '{pit}' copied into {TheaterSim.CockpitDir(p.Dst)} ({nf} files)");
             }
         }
+        return res != text ? res : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PitModelRx = new(@"^(\s*)(cockpit\w*model\d*)(\s+)(\d+)", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The 3D models a cockpit file names (cockpitmodel, cockpitmodel2, cockpithudmodel, ...) mapped into the destination;
+    /// the new text, or null if no number changed.</summary>
+    private static string? CockpitModels(string text, string label, Func<int, string, int> mapModel, List<string> lines)
+    {
+        string res = PitModelRx.Replace(text, m =>
+        {
+            int g = int.Parse(m.Groups[4].Value, Ci);
+            if (g <= 0) return m.Value;
+            int n = mapModel(g, $"{label} {m.Groups[2].Value}");
+            if (n != g) lines.Add($"  {label}: {m.Groups[2].Value} {g} → {n}");
+            return m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + n.ToString(Ci);
+        });
         return res != text ? res : null;
     }
 
