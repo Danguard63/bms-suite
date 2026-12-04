@@ -178,6 +178,48 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: a texture nobody has is reported, the plan is written (EF2000 cockpit, 9999.dds)");
   } else Console.WriteLine("EF2000 DELTA test data not found: missing texture not checked");
 }
+// Terrain leveling check: BMS levels every heightmap pixel whose corner point is inside a TLD polygon (first polygon wins)
+{
+  void ExpectT(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} leveling check: {what}"); }
+  string tr = Directory.CreateTempSubdirectory("tldcheck").FullName;
+  string objDir = Path.Combine(tr, "Objects"), ntDir = Path.Combine(tr, "NewTerrain"), trd = Path.Combine(objDir, "TerrainRelatedData");
+  Directory.CreateDirectory(trd); Directory.CreateDirectory(Path.Combine(ntDir, "HeightMaps"));
+  const int N = 1024;   // 32 km at 31.25 m per pixel
+  File.WriteAllText(Path.Combine(ntDir, "Theater.txt"), "Theater name=T" + Environment.NewLine + "Theater size in KM=32" + Environment.NewLine + "Map size in pixels=1024");
+  var hm = new short[N * N];
+  for (int hr = 0; hr < N; hr++) for (int hc = 0; hc < N; hc++) hm[hr * N + hc] = (short)(600 + (hc >= 300 ? 200 : 0));   // a 200 ft seam at column 300
+  using (var bw = new BinaryWriter(File.Create(Path.Combine(ntDir, "HeightMaps", "HeightMap.raw")))) foreach (var v in hm) bw.Write(v);
+  double step = 32000.0 / N * 3.2808399;
+  // polygon around rows r0..r1, cols c0..c1 (corner points of the pixels, half a pixel of margin)
+  string Poly(double pct, int r0, int r1, int c0, int c1, double lo = -0.5, double hi = 0.5)
+  {
+    double x0 = (N - 1 - r1 + lo) * step, x1 = (N - 1 - r0 + hi) * step, y0 = (c0 + lo) * step, y1 = (c1 + hi) * step;
+    var sb = new System.Text.StringBuilder("  terrain_level_polygon {\n    terrain_leveling_percentage: " + pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
+    foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
+      sb.Append("    terrain_level_point {\n      sim_grid_pos_x: " + x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "\n      sim_grid_pos_y: " + y.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "\n    }\n");
+    return sb.Append("  }\n").ToString();
+  }
+  void Tld(int id, int level, params string[] polys) => File.WriteAllText(Path.Combine(trd, $"TLD_{id:00000}.TPB"), "terrain_level_data {\n  terrain_level: " + level + "\n" + string.Concat(polys) + "}\n");
+  Tld(1, 700, Poly(100, 100, 119, 290, 309), Poly(50, 95, 124, 285, 314));         // across the seam, 100% first: flat
+  Tld(2, 650, Poly(20, 395, 424, 95, 124), Poly(100, 400, 419, 100, 119));          // 20% ring listed first: the 100% area gets 20%
+  Tld(3, 650, Poly(100, 600, 600, 600, 600, 0.2, 0.4));                         // smaller than a pixel, between grid points: covers nothing
+  Tld(4, 640, Poly(100, 110, 129, 300, 319));                                         // overlaps TLD 1
+  Tld(5, 600, Poly(100, 700, 709, 100, 719));                                         // wider than 500 pixels from its corner
+  // an old TerrainLevelingData.bin (16-byte records: pixel index, tile, index on tile, height): one pixel of TLD 1 at 650 instead of 700
+  using (var bw = new BinaryWriter(File.Create(Path.Combine(ntDir, "HeightMaps", "TerrainLevelingData.bin")))) { bw.Write((uint)(110 * N + 300)); bw.Write((short)0); bw.Write((short)0); bw.Write(0); bw.Write((short)650); bw.Write((short)0); }
+  var rep = TerrainTool.Core.Editor.TerrainLevelCheck.Run(objDir, ntDir);
+  var r1 = rep.Rows.Single(x => x.CampId == 1); var r2 = rep.Rows.Single(x => x.CampId == 2); var r3 = rep.Rows.Single(x => x.CampId == 3);
+  var r4 = rep.Rows.Single(x => x.CampId == 4); var r5 = rep.Rows.Single(x => x.CampId == 5);
+  ExpectT("the 100% area across a seam ends flat at the level", r1.Pixels100 == 400 && r1.OffLevelPixels == 0);
+  ExpectT("the seam under the area is reported (200 ft along column 300)", r1.Info.Any(i => i.Contains("200 ft") && i.Contains("column 300")));
+  ExpectT("a ring listed before the 100% polygon takes its pixels", r2.Problems.Any(p => p.Contains("20%") && p.Contains("first")) && r2.Problems.Any(p => p.Contains("do not end at the level") && p.Contains("40 ft")) && r2.OffLevelPixels == 400 && r2.MaxOffFt == 40);
+  ExpectT("a polygon that covers no pixel is reported", r3.Problems.Any(p => p.Contains("no heightmap pixel")));
+  ExpectT("two files leveling the same pixels are reported", r4.Problems.Any(p => p.Contains("TLD_00001.TPB")) && r1.Problems.Any(p => p.Contains("TLD_00004.TPB")));
+  ExpectT("a polygon wider than 500 pixels is reported as cut", r5.Problems.Any(p => p.Contains("500")) && r5.Pixels100 < 10 * 620);
+  ExpectT("a TerrainLevelingData.bin that differs from the TLD files is reported", rep.Notes.Any(n => n.Contains("TerrainLevelingData.bin") && n.Contains("differs")));
+  ExpectT("the report has a CSV", rep.ToCsv().Split('\n').Length >= 6);
+  Directory.Delete(tr, true);
+}
 // Launcher: a program Windows refuses to start gets an explanation (Dardo_01: CampaignEditor.exe "cannot access")
 {
   void Expect2(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }

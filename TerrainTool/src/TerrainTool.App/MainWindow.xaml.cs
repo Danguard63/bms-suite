@@ -1103,6 +1103,14 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Photoreal tile editor", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
+    private void OnCheckLeveling(object sender, RoutedEventArgs e)
+    {
+        string? data = null;
+        try { data = Directory.GetParent(Directory.GetParent(Directory.GetParent(_project.KoreaNewTerrain)!.FullName)!.FullName)?.FullName; } catch (Exception) { }
+        if (data == null || !Directory.Exists(data)) data = @"C:\Falcon BMS 4.38\Data";
+        new TerrainLevelCheckWindow(data) { Owner = this }.Show();
+    }
+
     private void OnTerrainPreview(object sender, RoutedEventArgs e)
     {
         ReadForm();

@@ -18,6 +18,8 @@
                             ToolTip="Campaigns and TE missions of this project (a separate program, folder CampaignEditor): edit, apply the object changes, install the campaign files" />
                     <Button Content="Sim Editor" Click="OnOpenSimEditor"
                             ToolTip="The theater's own Sim files (SimOverrides), the database changes (DbEdits.txt) and the check of the air defence systems of this project (a separate program, folder SimEditor)" />
+                    <Button Content="Check leveling…" Click="OnCheckLeveling" Margin="24,0,0,0"
+                            ToolTip="Checks the terrain leveling (TLD files) of an installed theater against its heightmap, leveled the way BMS does it. Reads only." />
                 </WrapPanel>
                 <TextBlock x:Name="ProjectPathText" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#555" TextTrimming="CharacterEllipsis" />
             </DockPanel>
