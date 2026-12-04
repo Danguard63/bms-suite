@@ -673,6 +673,13 @@ public static partial class Interchange
                     try { nq = MapCt(q.Num); } finally { _teUnits = false; }
                     P.CtMap[q.Num] = nq;
                     lines.Add((vct, nq, S.CtName(sct)));
+                    // its flight type (Type 1, same SubType and Specific): BMS makes a package flight of the squadron from it,
+                    // without it the package says "Unable to do this"
+                    var flight = S.All("CT").FirstOrDefault(c => BmsDatabase.EntityTable(c.Int("EntityType")) == "UCD" && c.Int("Domain") == 2
+                        && c.Int("Class") == q.Int("Class") && c.Int("Type") == 1 && c.Int("SubType") == q.Int("SubType") && c.Int("Specific") == q.Int("Specific"));
+                    if (flight == null) { P.Problems.Add($"{S.CtName(sct)}: {P.Src.Name} has no flight type for its squadron type CT {q.Num}: BMS cannot make packages with it"); continue; }
+                    _teUnits = true;
+                    try { P.CtMap[flight.Num] = MapCt(flight.Num); } finally { _teUnits = false; }
                 }
             }
             if (lines.Count > 0) UnitsConversion.AddTeLines(P, D, P.Dst, dataDir, lines);

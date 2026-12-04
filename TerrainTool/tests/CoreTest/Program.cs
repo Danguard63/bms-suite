@@ -138,6 +138,18 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   } finally { Directory.Delete(root, true); }
 }
 
+// Interchange: an aircraft copied with its squadron types also brings their flight types (BMS needs them to make a package flight)
+{
+  string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
+  if (Directory.Exists(efData) && Directory.Exists(bmsData)) {
+    var es = TerrainTool.Core.Campaign.BmsTheater.List(efData).First();
+    var ed = TerrainTool.Core.Campaign.BmsTheater.List(bmsData).First(t => t.Name.Contains("Mideast", StringComparison.OrdinalIgnoreCase));
+    var ep = TerrainTool.Core.Database.Interchange.MakeEntities(es, ed, bmsData, new List<int> { 6012, 6015, 2458 }, copySim: true);
+    bool ok = ep.CtMap.ContainsKey(6014) && ep.CtMap.ContainsKey(6013) && ep.CtMap.ContainsKey(6017) && ep.CtMap.ContainsKey(6016);
+    if (!ok) fail++;
+    Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: squadron types come with their flight types (6014+6013, 6017+6016)");
+  } else Console.WriteLine("EF2000 DELTA test data not found: interchange flight types not checked");
+}
 // Launcher: a program Windows refuses to start gets an explanation (Dardo_01: CampaignEditor.exe "cannot access")
 {
   void Expect2(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
