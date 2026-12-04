@@ -75,9 +75,11 @@ public static class CampaignExport
         }
         else
         {
+            // The list separator of the system (';' in Italy, Germany, ...), so Excel opens the file in columns with a double click
+            string sep = CultureInfo.CurrentCulture.TextInfo.ListSeparator == ";" ? ";" : ",";
             var sb = new StringBuilder();
-            sb.Append(string.Join(",", cols)).Append("\r\n");
-            foreach (var r in rows) sb.Append(string.Join(",", cols.Select(c => Csv(r[c])))).Append("\r\n");
+            sb.Append(string.Join(sep, cols)).Append("\r\n");
+            foreach (var r in rows) sb.Append(string.Join(sep, cols.Select(c => Csv(r[c])))).Append("\r\n");
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
         }
     }

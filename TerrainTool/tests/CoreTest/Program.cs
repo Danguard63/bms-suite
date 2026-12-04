@@ -197,6 +197,33 @@ if (File.Exists(kktoCam)) {
     bool refused = false;
     try { CC.CampaignImport.Plan(xd, CC.ExportTable.Objectives, edited); } catch (InvalidDataException) { refused = true; }
     Expect("import: wrong table refused", refused);
+    // final review fixes
+    if (xd.CanEditObjectives) {
+      var lx = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));
+      var le = lx.Root!.Elements().First();
+      le.Element("Line")!.Value = ((int.Parse(le.Element("Line")!.Value) + 1) % 4).ToString();
+      string lp = Path.Combine(xdir, "line.xml"); lx.Save(lp);
+      var lplan = CC.CampaignImport.Plan(xd, CC.ExportTable.Objectives, lp, autoLines: true);
+      Expect("import: Line left out when Auto front lines is on", lplan.Changes.Count == 0 && lplan.Skipped.Any(s => s.Contains("Auto front lines")));
+      Expect("import: Line applies when Auto front lines is off", CC.CampaignImport.Plan(xd, CC.ExportTable.Objectives, lp).Changes.Count == 1);
+    }
+    var keepCulture = CultureInfo.CurrentCulture;
+    try {
+      CultureInfo.CurrentCulture = new CultureInfo("it-IT");
+      string pit = Path.Combine(xdir, "it.csv");
+      CC.CampaignExport.Write(pit, xd, xdb, CC.ExportTable.Units, CC.ExportFormat.Csv);
+      Expect("export: csv uses the system list separator (it-IT ';')", File.ReadLines(pit).First().TrimStart('\uFEFF') == string.Join(";", CC.CampaignExport.Columns(CC.ExportTable.Units)));
+      var ipl = CC.CampaignImport.Plan(xd, CC.ExportTable.Units, pit);
+      Expect("import: untouched export gives 0 changes under it-IT", ipl.Changes.Count == 0 && ipl.Skipped.Count == 0);
+    } finally { CultureInfo.CurrentCulture = keepCulture; }
+    var target = xd.Objectives.First(o => o.Id.ToString() != bn.AssignedObj.ToString());
+    var oldDest = xd.Units!.Dest(bn);
+    rows = CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units);
+    rows.First(r => r["Id"] == bn.Id.ToString())["AssignedObjective"] = target.Id.ToString();
+    var aundo = CC.CampaignImport.Apply(xd, CC.CampaignImport.Plan(xd, CC.ExportTable.Units, SemiCsv(rows, "aobj.csv")));
+    Expect("import: AssignedObjective also sets the destination", bn.AssignedObj.ToString() == target.Id.ToString() && xd.Units.Dest(bn) == (target.X + 1, target.Y + 1));
+    aundo();
+    Expect("import: undo restores the destination", xd.Units.Dest(bn) == oldDest && bn.AssignedObj.ToString() != target.Id.ToString());
     // saved and reloaded
     if (xd.CanEditObjectives) {
       var xml = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));

@@ -15,7 +15,7 @@ public sealed class ExportImportWindow : Window
     /// <summary>Undo and summary, after Apply.</summary>
     public event Action<Action, string>? Applied;
 
-    public ExportImportWindow(CampaignDoc d, CampaignDb db)
+    public ExportImportWindow(CampaignDoc d, CampaignDb db, bool autoLines)
     {
         Title = "Export / import – " + System.IO.Path.GetFileName(d.Path);
         Width = 720; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
@@ -39,7 +39,7 @@ public sealed class ExportImportWindow : Window
             var t = Table();
             editable.Text = "Editable on import: " + string.Join(", ", CampaignExport.Editable(t))
                 + (t == ExportTable.Units ? " (Owner, X, Y: brigades, battalions, task forces; Orders, Division, AssignedObjective: brigades and battalions; Supply, Fatigue, Morale: battalions)"
-                   : d.CanEditObjectives ? "" : " – this file takes its objectives from the scenario: only Owner can change");
+                   : d.CanEditObjectives ? (autoLines ? " – Line is left out while Auto front lines is ticked" : "") : " – this file takes its objectives from the scenario: only Owner can change");
         }
         objR.Checked += (_, _) => ShowEditable(); unitR.Checked += (_, _) => ShowEditable();
         ShowEditable();
@@ -85,7 +85,7 @@ public sealed class ExportImportWindow : Window
             plan = null; ok.IsEnabled = false;
             try
             {
-                plan = CampaignImport.Plan(d, Table(), dlg.FileName);
+                plan = CampaignImport.Plan(d, Table(), dlg.FileName, autoLines);
                 preview.Text = System.IO.Path.GetFileName(dlg.FileName) + Environment.NewLine + string.Join(Environment.NewLine, plan.Summary());
                 ok.IsEnabled = plan.Changes.Count > 0;
             }

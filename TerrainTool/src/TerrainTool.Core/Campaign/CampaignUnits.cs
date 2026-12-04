@@ -534,6 +534,8 @@ public sealed class UniFile
 
     public void SetUnitFlags(CampUnit u, int flags) { BitConverter.TryWriteBytes(Data.AsSpan(u.Start + u.RosterAt + 4, 4), flags); u.UnitFlags = flags; }
     public void SetRoster(CampUnit u, int roster) { BitConverter.TryWriteBytes(Data.AsSpan(u.Start + u.RosterAt, 4), roster); u.Roster = roster; }
+    /// <summary>The destination written by SetDest (x, y).</summary>
+    public (int X, int Y) Dest(CampUnit u) => (BitConverter.ToInt16(Data, u.Start + u.RosterAt + 8), BitConverter.ToInt16(Data, u.Start + u.RosterAt + 10));
     public void SetDest(CampUnit u, int x, int y)
     {
         BitConverter.TryWriteBytes(Data.AsSpan(u.Start + u.RosterAt + 8, 2), (short)x);

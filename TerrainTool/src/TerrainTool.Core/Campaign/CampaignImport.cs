@@ -116,7 +116,7 @@ public static class CampaignImport
 
     private static bool IsTeam(CampaignDoc d, long t) => t >= 0 && (d.Teams != null ? t < d.Teams.Teams.Count : t < 8);
 
-    public static ImportPlan Plan(CampaignDoc d, ExportTable expected, string path)
+    public static ImportPlan Plan(CampaignDoc d, ExportTable expected, string path, bool autoLines = false)
     {
         var (table, rows) = Read(path);
         if (table != expected)
@@ -137,6 +137,8 @@ public static class CampaignImport
                 string v = r.GetValueOrDefault(field, "").Trim();
                 if (v.Length == 0 || v == now[field]) continue;
                 string? why = obj != null ? CheckObjective(d, field, v, out string norm) : CheckUnit(d, unit!, field, v, out norm);
+                if (why == null && obj != null && field == "Line" && autoLines)
+                    why = "the front lines are recomputed by Auto front lines (untick it to set them by hand)";
                 if (why != null) { plan.Skipped.Add($"{id} {field}: {why}"); continue; }
                 if (norm != now[field]) plan.Changes.Add(new ImportChange(id, field, now[field], norm));
             }
@@ -235,6 +237,12 @@ public static class CampaignImport
                     "Fatigue" => s => uf.SetState(u, u.Supply, byte.Parse(s, Ci), u.Morale),
                     _ => s => uf.SetState(u, u.Supply, u.Fatigue, byte.Parse(s, Ci)),
                 };
+                if (c.Field == "AssignedObjective")
+                {
+                    var (dx, dy) = uf.Dest(u);
+                    if (TryId(c.New, out var oid) && d.Obj(oid) is { } o) uf.SetDest(u, o.X + 1, o.Y + 1);
+                    undos.Add(() => uf.SetDest(u, dx, dy));
+                }
                 set(c.New); undos.Add(() => set(c.Old));
             }
         }
