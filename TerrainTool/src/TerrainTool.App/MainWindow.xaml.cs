@@ -291,6 +291,16 @@ public partial class MainWindow : Window
         SaveProject();
         SaveBasesCsv();
         Log($"Saved {_projectFile}");
+        // visible confirmation on the button itself, then back to normal (a clicked button keeps the focus highlight,
+        // which in some Windows themes looks like "not saved yet")
+        if (sender is Button btn)
+        {
+            btn.Content = "Saved ✓";
+            System.Windows.Input.Keyboard.ClearFocus();
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            t.Tick += (_, _) => { t.Stop(); btn.Content = "Save"; };
+            t.Start();
+        }
     }
 
     private void OnOpenProjectFolder(object sender, RoutedEventArgs e) => OpenInExplorer(_project.ProjectFolder);

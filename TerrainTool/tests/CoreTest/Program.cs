@@ -138,6 +138,20 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   } finally { Directory.Delete(root, true); }
 }
 
+// Launcher: a program Windows refuses to start gets an explanation (Dardo_01: CampaignEditor.exe "cannot access")
+{
+  void Expect2(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
+  string lx = Path.Combine(Path.GetTempPath(), "launchhelp_" + Guid.NewGuid().ToString("N") + ".exe");
+  File.WriteAllText(lx, "x");
+  Expect2("launch: a plain file has no downloaded mark", !TerrainTool.Core.LaunchHelp.Downloaded(lx));
+  File.WriteAllText(lx + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+  Expect2("launch: downloaded mark found", TerrainTool.Core.LaunchHelp.Downloaded(lx));
+  Expect2("launch: access denied on a downloaded exe says Unblock", TerrainTool.Core.LaunchHelp.Explain(5, true, @"C:\BMS Suite").Contains("Unblock"));
+  Expect2("launch: blocked by Smart App Control / policy", TerrainTool.Core.LaunchHelp.Explain(4551, false, @"C:\BMS Suite").Contains("Smart App Control"));
+  Expect2("launch: blocked by the antivirus", TerrainTool.Core.LaunchHelp.Explain(225, false, @"C:\BMS Suite").Contains("Protection history"));
+  Expect2("launch: other errors give no advice", TerrainTool.Core.LaunchHelp.Explain(2, false, @"C:\BMS Suite") == "");
+  File.Delete(lx);
+}
 // Campaign Editor export / import (Korea KTO Save0.cam of the installed BMS)
 string kktoCam = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Campaign", "Save0.cam");
 if (File.Exists(kktoCam)) {
@@ -228,6 +242,44 @@ if (File.Exists(kktoCam)) {
     Expect("import: AssignedObjective also sets the destination", bn.AssignedObj.ToString() == target.Id.ToString() && xd.Units.Dest(bn) == (target.X + 1, target.Y + 1));
     aundo();
     Expect("import: undo restores the destination", xd.Units.Dest(bn) == oldDest && bn.AssignedObj.ToString() != target.Id.ToString());
+    // Build theater: an objective whose CT exists but is not an objective (Gibraltar crash in ObjectiveClass, CT 5253)
+    {
+      string bad = Path.Combine(xdir, "badct.cam"); File.Copy(kktoCam, bad);
+      var af = TerrainTool.Core.Dds.CampaignArchive.Read(bad);
+      int oi = af.FindIndex(f => f.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase));
+      var od = af[oi].Data; short ocount = BitConverter.ToInt16(od, 0);
+      var oraw = TerrainTool.Core.Dds.CampaignArchive.Expand(od.AsSpan(10), BitConverter.ToInt32(od, 2));
+      var rec = TerrainTool.Core.Dds.CampaignArchive.ParseObjectives(oraw, ocount)[0];
+      int goodCt = BitConverter.ToInt16(oraw, rec.Start) - 100, ofc = oraw[rec.FeatureCountAt];
+      BitConverter.TryWriteBytes(oraw.AsSpan(rec.Start, 2), (short)(5253 + 100)); BitConverter.TryWriteBytes(oraw.AsSpan(rec.Start + 10, 2), (short)(5253 + 100));
+      var oc = TerrainTool.Core.Dds.CampaignArchive.CompressLiteral(oraw);
+      var ond = new byte[10 + oc.Length]; Array.Copy(od, ond, 6); BitConverter.TryWriteBytes(ond.AsSpan(6, 4), oc.Length); oc.CopyTo(ond, 10);
+      af[oi] = (af[oi].Name, ond); TerrainTool.Core.Dds.CampaignArchive.Write(bad, af);
+      var objCts = xdb.Ct.Where(kv => kv.Value.EntityType == 3).Select(kv => kv.Key).ToHashSet();
+      var slog = TerrainTool.Core.Dds.CampaignArchive.SyncObjectiveTypes(bad, id => id == rec.CampId ? new[] { goodCt } : Array.Empty<int>(),
+        new Dictionary<int, int> { [goodCt] = ofc }, 5347, objCts);
+      Expect("build: objective with a CT that is not an objective gets its layout's CT back", TerrainTool.Core.Dds.CampaignArchive.ObjectiveTypes(bad)![rec.CampId].Ct == goodCt
+        && slog!.Any(l => l.Contains("CT 5253 is not an objective")));
+    }
+    // Install: saves of the old theater with objectives from the scenario (Gibraltar TE_00..., Auto Save.cam) are moved out, not left to crash BMS
+    {
+      string tg = Path.Combine(xdir, "target"), src = Path.Combine(xdir, "install"), bk = Path.Combine(xdir, "backup");
+      Directory.CreateDirectory(tg); Directory.CreateDirectory(src);
+      void Make(string path, string ver, bool ownObj) {
+        var fs = TerrainTool.Core.Dds.CampaignArchive.Read(kktoCam).Where(f => ownObj || !f.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase))
+          .Select(f => f.Name.EndsWith(".ver", StringComparison.OrdinalIgnoreCase) ? (f.Name, System.Text.Encoding.ASCII.GetBytes(ver)) : f).ToList();
+        TerrainTool.Core.Dds.CampaignArchive.Write(path, fs);
+      }
+      Make(Path.Combine(tg, "TE_00.tac"), "108", false);       // 4.37 TE, objectives from the scenario: moved
+      Make(Path.Combine(tg, "My 438 TE.tac"), "118", false);   // made with 4.38: stays
+      Make(Path.Combine(tg, "Auto Save.cam"), "108", true);    // own objectives: stays
+      Make(Path.Combine(tg, "save1.cam"), "108", false);       // installed by the project: stays
+      File.Copy(Path.Combine(tg, "save1.cam"), Path.Combine(src, "save1.cam"));
+      var mlog = CC.ProjectCampaign.MoveOldScenarioSaves(tg, src, bk);
+      Expect("install: old scenario saves moved out of the add-on", !File.Exists(Path.Combine(tg, "TE_00.tac")) && File.Exists(Path.Combine(bk, "Campaign", "Not migrated", "TE_00.tac"))
+        && File.Exists(Path.Combine(tg, "My 438 TE.tac")) && File.Exists(Path.Combine(tg, "Auto Save.cam")) && File.Exists(Path.Combine(tg, "save1.cam"))
+        && mlog.Count == 1 && mlog[0].Contains("TE_00.tac"));
+    }
     // saved and reloaded
     if (xd.CanEditObjectives) {
       var xml = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));

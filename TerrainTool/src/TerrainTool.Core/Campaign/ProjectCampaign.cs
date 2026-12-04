@@ -98,12 +98,50 @@ public static class ProjectCampaign
     /// Copies the project's campaign files that differ into the add-on's Campaign folder in BMS (BMS closed); each replaced
     /// file goes first into backupDir\Campaign. The aircraft the 4.37 Units Converter added to the TE list stay. Returns the log.
     /// </summary>
+    /// <summary>
+    /// A save of the old theater that BMS 4.38 cannot load after the conversion: made by an older BMS (version below 110) and
+    /// without objectives of its own (it keeps only the state of the scenario's objectives, laid out as in the old theater).
+    /// </summary>
+    public static bool IsOldScenarioSave(string path)
+    {
+        try
+        {
+            var files = Dds.CampaignArchive.Read(path);
+            if (files.Any(f => f.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase))) return false;
+            var ver = files.FirstOrDefault(f => f.Name.EndsWith(".ver", StringComparison.OrdinalIgnoreCase)).Data;
+            return ver != null && UniFile.ReadVersion(ver) < 110;
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>
+    /// Moves out of the add-on's Campaign folder (into &lt;backup&gt;\Campaign\Not migrated) the .tac/.cam left from the old
+    /// theater that the project does not install and that BMS would crash on (IsOldScenarioSave). Files made with BMS 4.38 stay.
+    /// </summary>
+    public static List<string> MoveOldScenarioSaves(string target, string installed, string backupDir)
+    {
+        var log = new List<string>();
+        if (!Directory.Exists(target)) return log;
+        var ours = Directory.Exists(installed) ? Directory.EnumerateFiles(installed).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string?>();
+        var old = Directory.EnumerateFiles(target)
+            .Where(f => (f.EndsWith(".tac", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".cam", StringComparison.OrdinalIgnoreCase)) && !ours.Contains(Path.GetFileName(f)))
+            .Where(IsOldScenarioSave).ToList();
+        if (old.Count == 0) return log;
+        string dir = Path.Combine(backupDir, "Campaign", "Not migrated");
+        Directory.CreateDirectory(dir);
+        foreach (var f in old) File.Move(f, Path.Combine(dir, Path.GetFileName(f)), true);
+        log.Add($"Campaign: {old.Count} save(s) of the old theater with objectives from the scenario moved to {dir} – BMS 4.38 crashes on them " +
+                $"(their objectives are laid out as in the old theater): {string.Join(", ", old.Take(8).Select(Path.GetFileName))}{(old.Count > 8 ? " …" : "")}");
+        return log;
+    }
+
     public static List<string> Install(TheaterProject p, string backupDir)
     {
         var log = new List<string>();
         string src = InstallCopy(p);
         string? target = TargetCampaign(p);
         if (target == null) { log.Add("Campaign: the add-on's Campaign folder was not found in BMS: campaign files not installed"); return log; }
+        log.AddRange(MoveOldScenarioSaves(target, src, backupDir));
         var todo = Changed(src, target);
         if (todo.Count == 0) { log.Add("Campaign: the files in BMS are already up to date"); return log; }
         string objects = Path.Combine(Directory.GetParent(target)!.FullName, "Terrdata", Dds.ObjectsJob.FolderName);

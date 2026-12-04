@@ -607,7 +607,12 @@ public sealed class MainWindow : Window
             FillContinue();
             Dispatcher.BeginInvoke(new Action(RefreshTiles), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
-        catch (Exception e) { MessageBox.Show(this, $"{t.Title} could not start: {e.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Error); }
+        catch (Exception e)
+        {
+            // blocked by Windows (downloaded mark, Smart App Control, antivirus): say what to do
+            string help = e is System.ComponentModel.Win32Exception w ? TerrainTool.Core.LaunchHelp.Explain(w.NativeErrorCode, TerrainTool.Core.LaunchHelp.Downloaded(exe), SuiteRoot()) : "";
+            MessageBox.Show(this, $"{t.Title} could not start: {e.Message}" + (help.Length > 0 ? Environment.NewLine + Environment.NewLine + help : ""), Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private static void OpenFolder(string dir)

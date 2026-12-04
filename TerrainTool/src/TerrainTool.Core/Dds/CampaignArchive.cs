@@ -264,7 +264,7 @@ public static class CampaignArchive
     /// il vecchio CT resta nei salvataggi e BMS si ferma caricando la campagna (CT inesistente). Restituisce le note, null se
     /// l'archivio non ha obiettivi; riscrive il file solo se cambia qualcosa.
     /// </summary>
-    public static List<string>? SyncObjectiveTypes(string path, Func<int, IReadOnlyList<int>> candidates, IReadOnlyDictionary<int, int> featuresOfCt, int ctCount)
+    public static List<string>? SyncObjectiveTypes(string path, Func<int, IReadOnlyList<int>> candidates, IReadOnlyDictionary<int, int> featuresOfCt, int ctCount, IReadOnlySet<int> objectiveCts)
     {
         var files = Read(path);
         int idx = files.FindIndex(f => f.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase));
@@ -274,6 +274,9 @@ public static class CampaignArchive
         var raw = Expand(data.AsSpan(10), BitConverter.ToInt32(data, 2));
         var log = new List<string>();
         int fixedN = 0, gridN = 0;
+        // a CT that exists but is not an objective (EntityType 3) crashes BMS in ObjectiveClass when the campaign loads
+        bool Valid(int c) => c >= 0 && c < ctCount && objectiveCts.Contains(c);
+        string Why(int c) => c >= 0 && c < ctCount ? $"CT {c} is not an objective" : $"CT {c} does not exist";
         foreach (var r in ParseObjectives(raw, count))
         {
             // cella della griglia come la calcola BMS (SimToGrid, 3279.98 ft) dalla posizione in piedi
@@ -290,17 +293,17 @@ public static class CampaignArchive
             if (cands.Count > 0 && cands[0] == cur) continue;
             int pick = -1;
             foreach (int c in cands)
-                if (c >= 0 && c < ctCount && featuresOfCt.TryGetValue(c, out int n) && n == fc) { pick = c; break; }
+                if (Valid(c) && featuresOfCt.TryGetValue(c, out int n) && n == fc) { pick = c; break; }
             if (pick >= 0 && pick != cur)
             {
                 short t = (short)(pick + 100);
                 BitConverter.TryWriteBytes(raw.AsSpan(r.Start, 2), t);
                 BitConverter.TryWriteBytes(raw.AsSpan(r.Start + 10, 2), t);
                 fixedN++;
-                if (cur >= ctCount || cur < 0) log.Add($"{r.Name} (CampId {r.CampId}): CT {cur} does not exist, now {pick}");
+                if (!Valid(cur)) log.Add($"{r.Name} (CampId {r.CampId}): {Why(cur)}, now {pick}");
             }
-            else if (pick < 0 && (cur >= ctCount || cur < 0))
-                log.Add($"{r.Name} (CampId {r.CampId}): CT {cur} does not exist and no layout with {fc} pieces fits: BMS will stop loading this file");
+            else if (pick < 0 && !Valid(cur))
+                log.Add($"{r.Name} (CampId {r.CampId}): {Why(cur)} and no layout with {fc} pieces fits: BMS will crash loading this file – change its type in the Campaign Editor");
         }
         if (fixedN == 0 && gridN == 0) return log;
         var c2 = CompressLiteral(raw);

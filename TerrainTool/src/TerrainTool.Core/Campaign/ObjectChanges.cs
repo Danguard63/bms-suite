@@ -289,7 +289,7 @@ public static class ObjectChangeApplier
         {
             string dst = Path.Combine(campOut, name);
             if (!File.Exists(dst)) continue;
-            var log = CampaignArchive.SyncObjectiveTypes(dst, Cands, fcOf, ctCount);
+            var log = CampaignArchive.SyncObjectiveTypes(dst, Cands, fcOf, ctCount, ocdToCt.Values.ToHashSet());
             if (log == null || log.Count == 0) continue;
             if (log[0].Contains("from the current layouts", StringComparison.Ordinal))
             {
