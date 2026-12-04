@@ -14,6 +14,27 @@ public static class LaunchHelp
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { return false; }
     }
 
+    private static readonly HashSet<string> RunnableExtensions = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".bat", ".cmd", ".ps1" };
+
+    /// <summary>
+    /// Takes the "downloaded from the Internet" mark off the programs and libraries under <paramref name="folder"/>, as
+    /// PowerShell's Unblock-File does, so a zip extracted without Unblock does not stop the Suite's programs. Other files
+    /// keep their mark. Returns how many files were unblocked; files it cannot change are skipped.
+    /// </summary>
+    public static int Unblock(string folder)
+    {
+        if (!Directory.Exists(folder)) return 0;
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(folder, "*", opts))
+        {
+            if (!RunnableExtensions.Contains(Path.GetExtension(f)) || !Downloaded(f)) continue;
+            try { File.Delete(f + ":Zone.Identifier"); n++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { }
+        }
+        return n;
+    }
+
     /// <summary>Advice for the Win32 error of a failed start; empty when the error is not one of the blocks above.</summary>
     public static string Explain(int nativeError, bool downloaded, string suiteFolder)
     {

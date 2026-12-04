@@ -160,6 +160,9 @@ public sealed class MainWindow : Window
         };
         Activated += (_, _) => { RefreshTiles(); UpdateChips(); };
         Loaded += (_, _) => { LoadBms(); BuildRight(); FillContinue(); };
+        // A zip extracted without Unblock leaves every program marked as downloaded: take the mark off in the background.
+        string suite = SuiteRoot();
+        System.Threading.Tasks.Task.Run(() => TerrainTool.Core.LaunchHelp.Unblock(suite));
     }
 
     private string Short(string p) => _data.Length > 0 && p.StartsWith(_data, StringComparison.OrdinalIgnoreCase) ? "Data" + p[_data.Length..] : p;

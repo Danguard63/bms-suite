@@ -155,7 +155,8 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: squadron types come with their flight types (6014+6013, 6017+6016)");
   } else Console.WriteLine("EF2000 DELTA test data not found: interchange flight types not checked");
 }
-// Interchange: a texture a copied model names but nobody has (EF2000 cockpit, KoreaObj 9999) is reported, the plan is still written
+// Interchange: a texture a copied model names but nobody has (EF2000 cockpit, KoreaObj 9999) is reported, the plan is still written.
+// The texture check runs directly on the cockpit models: a theater that already has the EF2000 (Israel, installed) reuses them unchecked.
 {
   string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
   if (Directory.Exists(efData) && Directory.Exists(bmsData)) {
@@ -166,7 +167,13 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     bool wrote = true;
     try { TerrainTool.Core.Database.Interchange.Write(ep, w, Path.Combine(w, "out")); } catch (FileNotFoundException) { wrote = false; }
     finally { Directory.Delete(w, true); }
-    bool ok = wrote && ep.Problems.Any(x => x.Contains("9999.dds"));
+    var tp = new TerrainTool.Core.Database.Interchange.Plan { Src = es, Dst = ed, BmsObjects = ep.BmsObjects };
+    for (int cm = 11000; cm <= 11004; cm++)
+    {
+      string? md = TerrainTool.Core.Database.Interchange.ModelDir(es, ep.BmsObjects, cm);
+      if (md != null) TerrainTool.Core.Database.Interchange.CheckTextures(tp, es, ed, md, "cockpit " + cm);
+    }
+    bool ok = wrote && tp.Problems.Any(x => x.Contains("9999.dds"));
     if (!ok) fail++;
     Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: a texture nobody has is reported, the plan is written (EF2000 cockpit, 9999.dds)");
   } else Console.WriteLine("EF2000 DELTA test data not found: missing texture not checked");
@@ -184,6 +191,16 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   Expect2("launch: blocked by the antivirus", TerrainTool.Core.LaunchHelp.Explain(225, false, @"C:\BMS Suite").Contains("Protection history"));
   Expect2("launch: other errors give no advice", TerrainTool.Core.LaunchHelp.Explain(2, false, @"C:\BMS Suite") == "");
   File.Delete(lx);
+  // The launcher takes the downloaded mark off the Suite's programs at start: exes and dlls in subfolders, data left alone
+  string ud = Path.Combine(Path.GetTempPath(), "unblock_" + Guid.NewGuid().ToString("N"));
+  string uexe = Path.Combine(ud, "Programs", "Tool", "Tool.exe"), udll = Path.Combine(ud, "Programs", "Tool", "Lib.dll"), udata = Path.Combine(ud, "Settings", "notes.txt");
+  foreach (var f in new[] { uexe, udll, udata }) { Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, "x"); File.WriteAllText(f + ":Zone.Identifier", "[ZoneTransfer]" + Environment.NewLine + "ZoneId=3"); }
+  int un = TerrainTool.Core.LaunchHelp.Unblock(ud);
+  Expect2("launch: Unblock takes the mark off exes and dlls in subfolders", un == 2 && !TerrainTool.Core.LaunchHelp.Downloaded(uexe) && !TerrainTool.Core.LaunchHelp.Downloaded(udll) && File.ReadAllText(uexe) == "x");
+  Expect2("launch: Unblock leaves other files alone", TerrainTool.Core.LaunchHelp.Downloaded(udata));
+  Expect2("launch: Unblock again finds nothing to do", TerrainTool.Core.LaunchHelp.Unblock(ud) == 0);
+  Expect2("launch: Unblock of a missing folder does nothing", TerrainTool.Core.LaunchHelp.Unblock(Path.Combine(ud, "nope")) == 0);
+  Directory.Delete(ud, true);
 }
 // Campaign Editor export / import (Korea KTO Save0.cam of the installed BMS)
 string kktoCam = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Campaign", "Save0.cam");
