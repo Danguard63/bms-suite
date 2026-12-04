@@ -1,6 +1,7 @@
 using System.Globalization;
 using TerrainTool.Core.Geo;
 using TerrainTool.Core.Theater;
+using CC = TerrainTool.Core.Campaign;
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string dataDir = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "Data");
@@ -136,6 +137,25 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     }
   } finally { Directory.Delete(root, true); }
 }
+
+// Campaign Editor export / import (Korea KTO Save0.cam of the installed BMS)
+string kktoCam = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Campaign", "Save0.cam");
+if (File.Exists(kktoCam)) {
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
+  var xdb = TerrainTool.Core.Campaign.CampaignDb.Load(new[] { bmsObjects });
+  var xd = TerrainTool.Core.Campaign.CampaignDoc.Load(kktoCam, xdb.ClassOf);
+  string xdir = Directory.CreateTempSubdirectory("campexport").FullName;
+  try {
+    string F(CC.ExportTable t, CC.ExportFormat f) => Path.Combine(xdir, $"{t}.{(f == CC.ExportFormat.Xml ? "xml" : "csv")}");
+    foreach (var t in new[] { CC.ExportTable.Objectives, CC.ExportTable.Units })
+      foreach (var f in new[] { CC.ExportFormat.Xml, CC.ExportFormat.Csv }) CC.CampaignExport.Write(F(t, f), xd, xdb, t, f);
+    Expect("export: objectives rows", CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Objectives).Count == xd.Objectives.Count);
+    Expect("export: units rows", CC.CampaignExport.Rows(xd, xdb, CC.ExportTable.Units).Count == xd.Units!.Units.Count);
+    Expect("export: csv header", File.ReadLines(F(CC.ExportTable.Units, CC.ExportFormat.Csv)).First().TrimStart('﻿') == string.Join(",", CC.CampaignExport.Columns(CC.ExportTable.Units)));
+    var xo = System.Xml.Linq.XDocument.Load(F(CC.ExportTable.Objectives, CC.ExportFormat.Xml));
+    Expect("export: xml rows", xo.Root!.Name.LocalName == "Objectives" && xo.Root.Elements().Count() == xd.Objectives.Count);
+  } finally { Directory.Delete(xdir, true); }
+} else Console.WriteLine("Korea KTO Save0.cam not installed: export / import not checked");
 
 // Korea TvT (solo database compilato): la campagna si legge con il suo database, non con quello di BMS
 string tvt = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Add-On Korea TvT");
