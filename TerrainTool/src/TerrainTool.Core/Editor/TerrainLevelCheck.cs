@@ -28,6 +28,8 @@ public static class TerrainLevelCheck
         public string File { get; init; } = "";
         public int CampId { get; init; }
         public int Level { get; set; }
+        /// <summary>Levels of all the areas of the file (a file can level several areas), e.g. "35/120/270".</summary>
+        public string Levels { get; set; } = "";
         public int Polygons { get; set; }
         /// <summary>Heightmap pixels this file levels (any percentage).</summary>
         public int Pixels { get; set; }
@@ -58,10 +60,10 @@ public static class TerrainLevelCheck
         {
             string sep = CultureInfo.CurrentCulture.TextInfo.ListSeparator == ";" ? ";" : ",";
             string Q(string s) => s.Contains(sep) || s.Contains('"') ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-            var sb = new StringBuilder(string.Join(sep, "File", "CampId", "LevelFt", "Polygons", "Pixels", "Pixels100", "BeforeMinFt", "BeforeMaxFt",
+            var sb = new StringBuilder(string.Join(sep, "File", "CampId", "LevelsFt", "Polygons", "Pixels", "Pixels100", "BeforeMinFt", "BeforeMaxFt",
                 "OffLevelPixels", "MaxOffFt", "WaterPixels", "Problems", "Info")).Append("\r\n");
             foreach (var r in Rows)
-                sb.Append(string.Join(sep, Q(r.File), r.CampId, r.Level, r.Polygons, r.Pixels, r.Pixels100, r.BeforeMinFt, r.BeforeMaxFt,
+                sb.Append(string.Join(sep, Q(r.File), r.CampId, r.Levels, r.Polygons, r.Pixels, r.Pixels100, r.BeforeMinFt, r.BeforeMaxFt,
                     r.OffLevelPixels, r.MaxOffFt, r.WaterPixels, Q(string.Join(" | ", r.Problems)), Q(string.Join(" | ", r.Info)))).Append("\r\n");
             return sb.ToString();
         }
@@ -171,6 +173,7 @@ public static class TerrainLevelCheck
             { row.Problems.Add("cannot be read: " + ex.Message); continue; }
             if (entries.Count == 0 || entries.All(e => e.Polygons.Count == 0)) { row.Problems.Add("no terrain_level_data with polygons"); continue; }
             row.Level = (int)entries[0].Level;
+            row.Levels = string.Join("/", entries.Select(e => ((int)e.Level).ToString(Ci)));
             row.Polygons = entries.Sum(e => e.Polygons.Count);
 
             var taken = new Dictionary<long, (int Entry, int Poly)>();   // per file: the first polygon that covered a pixel wins

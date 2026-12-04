@@ -200,6 +200,8 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     return sb.Append("  }\n").ToString();
   }
   void Tld(int id, int level, params string[] polys) => File.WriteAllText(Path.Combine(trd, $"TLD_{id:00000}.TPB"), "terrain_level_data {\n  terrain_level: " + level + "\n" + string.Concat(polys) + "}\n");
+  File.WriteAllText(Path.Combine(trd, "TLD_00006.TPB"), "terrain_level_data { terrain_level: 35 " + Poly(100, 800, 805, 800, 805) + "} " +
+                                                        "terrain_level_data { terrain_level: 120 " + Poly(100, 900, 905, 900, 905) + "}");   // two areas in one file
   Tld(1, 700, Poly(100, 100, 119, 290, 309), Poly(50, 95, 124, 285, 314));         // across the seam, 100% first: flat
   Tld(2, 650, Poly(20, 395, 424, 95, 124), Poly(100, 400, 419, 100, 119));          // 20% ring listed first: the 100% area gets 20%
   Tld(3, 650, Poly(100, 600, 600, 600, 600, 0.2, 0.4));                         // smaller than a pixel, between grid points: covers nothing
@@ -217,6 +219,7 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   ExpectT("two files leveling the same pixels are reported", r4.Problems.Any(p => p.Contains("TLD_00001.TPB")) && r1.Problems.Any(p => p.Contains("TLD_00004.TPB")));
   ExpectT("a polygon wider than 500 pixels is reported as cut", r5.Problems.Any(p => p.Contains("500")) && r5.Pixels100 < 10 * 620);
   ExpectT("a TerrainLevelingData.bin that differs from the TLD files is reported", rep.Notes.Any(n => n.Contains("TerrainLevelingData.bin") && n.Contains("differs")));
+  ExpectT("a file with two areas shows both levels", rep.Rows.Single(x => x.CampId == 6).Levels == "35/120" && r1.Levels == "700");
   ExpectT("the report has a CSV", rep.ToCsv().Split('\n').Length >= 6);
   Directory.Delete(tr, true);
 }

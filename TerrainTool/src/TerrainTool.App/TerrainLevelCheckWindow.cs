@@ -73,7 +73,7 @@ public sealed class TerrainLevelCheckWindow : Window
             new() { Header = header, Binding = new Binding(path), Width = double.IsNaN(width) ? DataGridLength.Auto : new DataGridLength(width) };
         _grid.Columns.Add(Col("File", nameof(TerrainLevelCheck.Row.File)));
         _grid.Columns.Add(Col("CampId", nameof(TerrainLevelCheck.Row.CampId)));
-        _grid.Columns.Add(Col("Level ft", nameof(TerrainLevelCheck.Row.Level)));
+        _grid.Columns.Add(Col("Level ft", nameof(TerrainLevelCheck.Row.Levels)));
         _grid.Columns.Add(Col("Polygons", nameof(TerrainLevelCheck.Row.Polygons)));
         _grid.Columns.Add(Col("Pixels 100%", nameof(TerrainLevelCheck.Row.Pixels100)));
         _grid.Columns.Add(Col("Off level", nameof(TerrainLevelCheck.Row.OffLevelPixels)));
@@ -145,7 +145,7 @@ public sealed class TerrainLevelCheckWindow : Window
     private void ShowDetail()
     {
         if (_grid.SelectedItem is not TerrainLevelCheck.Row r) { _detail.Text = ""; return; }
-        var lines = new List<string> { $"{r.File} (CampId {r.CampId}): level {r.Level} ft, {r.Polygons} polygons, {r.Pixels} pixels leveled, {r.Pixels100} in the 100% area" };
+        var lines = new List<string> { $"{r.File} (CampId {r.CampId}): level {r.Levels} ft, {r.Polygons} polygons, {r.Pixels} pixels leveled, {r.Pixels100} in the 100% area" };
         lines.AddRange(r.Problems.Select(p => "PROBLEM  " + p));
         lines.AddRange(r.Info.Select(i => "         " + i));
         if (r.Ok && r.Info.Count == 0) lines.Add("No problem found.");
