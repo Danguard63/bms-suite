@@ -310,8 +310,8 @@ public static partial class Interchange
             string? have = File.Exists(dFile) ? dFile : File.Exists(bFile) ? bFile : null;
             if (!File.Exists(t))
             {
-                // the model names a texture that neither the source nor BMS has (EF2000 DELTA's cockpit: KoreaObj 9999)
-                if (have == null) p.Problems.Add($"{forWhat}: texture {sub}\\{name} is in neither {src.Name} nor BMS: the model shows without it there");
+                // the model names a texture that neither the source nor BMS has; 9999.dds is a virtual texture of BMS (no file)
+                if (have == null && !name.Equals("9999.dds", StringComparison.OrdinalIgnoreCase)) p.Problems.Add($"{forWhat}: texture {sub}\\{name} is in neither {src.Name} nor BMS: the model shows without it there");
                 continue;
             }
             if (have != null)

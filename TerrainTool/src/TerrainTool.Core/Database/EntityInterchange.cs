@@ -128,9 +128,13 @@ public static partial class Interchange
         }
         // the Tactical Engagement offers squadrons: a copied aircraft gets its squadron types and a line in TePlanes.lst
         if (!preferDestination) x.TacticalEngagement(dataDir);
+        // the rack groups the copied flight models name (their racks and pylons are weapon CT entries, copied here, before the
+        // Sim files, so that their sim data is copied too)
+        var groupNames = !preferDestination && copySim ? x.RackGroups() : null;
         x.Racks();
+        x.FlushRacks();
         if (preferDestination) { x.ServiceYears(); x.DropUnknownFields(); }
-        else if (copySim) SimCopy.Apply(p, x.S, x.D, dataDir, (g, what) => x.MapModel(g, what));
+        else if (copySim) SimCopy.Apply(p, x.S, x.D, dataDir, (g, what) => x.MapModel(g, what), groupNames);
         else SimCopy.CheckNumbers(p);
         var added = p.Records.Where(r => x.D.Get(r.Table, r.Num) == null).ToList();
         var counts = added.GroupBy(r => r.Table).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}");
@@ -481,12 +485,16 @@ public static partial class Interchange
                     if (se.Int("SquadronStoresIdx", -1) >= 0) ef = DbOps.With(ef, ("SquadronStoresIdx", MapSsd(se.Int("SquadronStoresIdx")).ToString(Ci)));
                     break;
             }
-            // CT fields: models, aircraft data (air vehicles only; the other mover numbers are Sim data, kept)
+            // CT fields: models, aircraft data (air vehicles), weapon sim data (a weapon's MoverDefinitionData is the SWD record
+            // BMS flies it with, the WCD's SimWeaponDataIdx is not used for that: EF2000 DELTA's Brimstone II has SWD 602 there);
+            // the other vehicles' mover numbers are kept
             var cf = sc.Fields.ToList();
             foreach (var g in Graphics)
                 if (sc.Int(g, 0) > 0) cf = DbOps.With(cf, (g, MapModel(sc.Int(g), name, Selected.Contains(sct) && g == "GraphicsNormal").ToString(Ci)));
             if (et == BmsDatabase.Vehicle && dom == 2 && sc.Int("MoverDefinitionData", -1) >= 0)
                 cf = DbOps.With(cf, ("MoverDefinitionData", MapAcd(sc.Int("MoverDefinitionData")).ToString(Ci)));
+            if (table == "WCD" && sc.Int("MoverDefinitionData", -1) >= 0)
+                cf = DbOps.With(cf, ("MoverDefinitionData", MapLeaf("SWD", sc.Int("MoverDefinitionData")).ToString(Ci)));
 
             // same CT entry already in the destination (same number or same name), with the same entity and models?
             bool Matches(DbRecord dc)
@@ -699,7 +707,7 @@ public static partial class Interchange
                 return;
             }
             var sRacks = ReadRacks(File.ReadAllLines(sFile));
-            var lines = File.ReadAllLines(dFile).ToList();
+            var lines = RackLines()!;
             var dRacks = ReadRacks(lines.ToArray());
             int added = 0;
             foreach (var (rack, (swid, sswd)) in sRacks)
@@ -723,8 +731,208 @@ public static partial class Interchange
                 AddTo("addswd", swds);
             }
             if (added == 0) { P.Report.Add("BmsRack.dat: no rack of the destination needed the new weapon numbers."); return; }
-            P.Files[dFile] = (null, string.Join("\r\n", lines) + "\r\n");
+            _racksChanged = true;
             P.Report.Add($"BmsRack.dat of {P.Dst.Name}: {added} new weapon number(s) added to the racks that carry them in {P.Src.Name}.");
+        }
+
+        // ───── the destination's BmsRack.dat, changed in memory by Racks and RackGroups, written by FlushRacks
+
+        private List<string>? _rackLines;
+        private bool _racksChanged;
+        private string DstRackFile => Path.Combine(P.Dst.ObjectDir, "BmsRack.dat");
+        private string SrcRackFile => Path.Combine(P.Src.ObjectDir, "BmsRack.dat");
+
+        private List<string>? RackLines()
+        {
+            if (_rackLines == null && File.Exists(DstRackFile)) _rackLines = File.ReadAllLines(DstRackFile).ToList();
+            return _rackLines;
+        }
+
+        public void FlushRacks()
+        {
+            if (_racksChanged && _rackLines != null) P.Files[DstRackFile] = (null, string.Join("\r\n", _rackLines) + "\r\n");
+        }
+
+        /// <summary>The blocks of a BmsRack.dat: (rack|group, name) → the lines after the define line, up to the next define
+        /// (blank lines and comments at its end left out).</summary>
+        private static Dictionary<(string Kind, string Name), List<string>> RackBlocks(IList<string> lines)
+        {
+            var res = new Dictionary<(string, string), List<string>>(new KindNameComparer());
+            List<string>? cur = null;
+            foreach (var raw in lines)
+            {
+                var m = Regex.Match(raw.Split('#')[0], @"^\s*define(rack|group)\s+(\S+)", RegexOptions.IgnoreCase);
+                if (m.Success) { cur = new List<string>(); res[(m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value)] = cur; continue; }
+                if (Regex.IsMatch(raw.Split('#')[0], @"^\s*define", RegexOptions.IgnoreCase)) { cur = null; continue; }
+                cur?.Add(raw);
+            }
+            foreach (var b in res.Values)
+                while (b.Count > 0 && b[^1].Split('#')[0].Trim().Length == 0) b.RemoveAt(b.Count - 1);
+            return res;
+        }
+
+        private sealed class KindNameComparer : IEqualityComparer<(string Kind, string Name)>
+        {
+            public bool Equals((string Kind, string Name) a, (string Kind, string Name) b) =>
+                a.Kind == b.Kind && string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            public int GetHashCode((string Kind, string Name) k) => HashCode.Combine(k.Kind, k.Name.ToLowerInvariant());
+        }
+
+        /// <summary>A block's content for comparison: no comments, no blank lines, one space between words, lower case.</summary>
+        private static string Normal(IEnumerable<string> body) =>
+            string.Join("\n", body.Select(l => Regex.Replace(l.Split('#')[0].Trim(), @"[\s,]+", " ").ToLowerInvariant()).Where(l => l.Length > 0));
+
+        /// <summary>
+        /// The rack groups (definegroup) the flight models of the copied aircraft name (hardpoint_grp), with their racks
+        /// (definerack): what the destination's BmsRack.dat lacks is added, renumbered (pylonct and rackct are weapon CT
+        /// entries, copied like weapons; addwid weapons: the copied ones, else the destination's of the same name; addswd:
+        /// sim data copied). A group or rack the destination has with the same name but other content is added under a new
+        /// name (the destination's aircraft keep theirs); the returned map (source group name → name in the destination) is
+        /// applied to the copied flight models. Without it a copied aircraft's stations have no racks there: EF2000 DELTA's
+        /// ef2k-IWP (inner pylons, triple Brimstone) was missing in Balkans.
+        /// </summary>
+        public Dictionary<string, string> RackGroups()
+        {
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var wanted = new List<string>();
+            foreach (var ((t, sNum), _) in _map.Where(kv => kv.Key.Item1 == "ACD").ToList())
+            {
+                int af = S.Get("ACD", sNum)?.Int("AirframeDatIdx", -1) ?? -1;
+                if (SimCopy.FlightModelFile(P.Src, af) is not { } fmFile) continue;
+                foreach (Match m in Regex.Matches(File.ReadAllText(fmFile), "hardpoint_grp\\s*:\\s*\"([^\"]*)\""))
+                {
+                    string g = m.Groups[1].Value.Trim();
+                    if (g.Length > 0 && g != "0" && !wanted.Contains(g, StringComparer.OrdinalIgnoreCase)) wanted.Add(g);
+                }
+            }
+            if (wanted.Count == 0) return names;
+            var lines = RackLines();
+            if (lines == null || !File.Exists(SrcRackFile))
+            {
+                P.Problems.Add($"BmsRack.dat missing in the {(File.Exists(SrcRackFile) ? "destination" : "source")}: the rack groups of the copied flight models ({string.Join(", ", wanted)}) are not added; their stations may carry nothing");
+                return names;
+            }
+            var sb = RackBlocks(File.ReadAllLines(SrcRackFile));
+            var db = RackBlocks(lines);
+            string shortSrc = new string(P.Src.Name.Where(char.IsLetterOrDigit).ToArray());
+            var rackNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var newRacks = new List<string>();
+            var newGroups = new List<string>();
+            var report = new List<string>();
+
+            string Unique(string kind, string name)
+            {
+                string n = $"{name}-{shortSrc}";
+                for (int i = 2; db.ContainsKey((kind, n)); i++) n = $"{name}-{shortSrc}{i}";
+                return n;
+            }
+            int Ct(int n)
+            {
+                if (n <= 0) return n;
+                int nn = MapCt(n);
+                P.CtMap[n] = nn;
+                return nn;
+            }
+            string Numbers(string rest, Func<int, int> map) =>
+                string.Join(" ", Regex.Split(rest.Trim(), @"[\s,]+").Where(x => x.Length > 0)
+                    .Select(x => int.TryParse(x, NumberStyles.Integer, Ci, out int v) ? map(v) : int.MinValue)
+                    .Where(v => v != int.MinValue && v >= 0).Select(v => v.ToString(Ci)));
+            int Wid(int w)
+            {
+                if (_map.TryGetValue(("WCD", w), out int m)) return m;
+                var sw = S.Get("WCD", w);
+                var dw = sw != null && sw.Name.Length > 0 ? (D.Get("WCD", w) is { } same && same.Name == sw.Name ? same : D.All("WCD").FirstOrDefault(x => x.Name == sw.Name)) : null;
+                if (dw != null) return dw.Num;
+                string wn = sw?.Name.Trim() is { Length: > 0 } nm ? $"{nm} (WCD {w})" : $"WCD {w}";
+                if (!report.Any(r => r.Contains($"weapon {wn} "))) report.Add($"  BmsRack.dat: weapon {wn} is not in {P.Dst.Name}: left out of the copied racks");
+                return -1;
+            }
+            // the block's lines with its numbers renumbered for the destination
+            List<string> Renumber(List<string> body) => body.Select(l =>
+            {
+                var m = Regex.Match(l, @"^(\s*)(rackct|pylonct|addwid|addswd|addrack)(\s+)([^#]*?)(\s*#.*)?$", RegexOptions.IgnoreCase);
+                if (!m.Success) return l;
+                string key = m.Groups[2].Value.ToLowerInvariant(), rest = m.Groups[4].Value;
+                string val = key switch
+                {
+                    "rackct" or "pylonct" => int.TryParse(rest.Trim(), NumberStyles.Integer, Ci, out int c) ? Ct(c).ToString(Ci) : rest,
+                    "addwid" => Numbers(rest, Wid),
+                    "addswd" => Numbers(rest, s => MapLeaf("SWD", s)),
+                    _ => Rack(rest.Trim()),
+                };
+                // a weapon list left with nothing the destination has: the line goes
+                if (key is "addwid" or "addswd" && val.Length == 0) return null;
+                return m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + val + m.Groups[5].Value;
+            }).OfType<string>().ToList();
+            // a rack: the destination's when the same, otherwise added (under a new name when the destination's is different)
+            string Rack(string name)
+            {
+                if (rackNames.TryGetValue(name, out string? done)) return done;
+                rackNames[name] = name;   // against loops
+                if (!sb.TryGetValue(("rack", name), out var body))
+                {
+                    if (!db.ContainsKey(("rack", name))) P.Problems.Add($"BmsRack.dat: rack '{name}' is in neither theater");
+                    return name;
+                }
+                var nb = Renumber(body);
+                string res = name;
+                if (db.TryGetValue(("rack", name), out var have))
+                {
+                    if (Normal(have) == Normal(nb)) return name;
+                    res = Unique("rack", name);
+                }
+                db[("rack", res)] = nb;
+                newRacks.Add($"definerack {res}");
+                newRacks.AddRange(nb);
+                newRacks.Add("");
+                report.Add(res == name ? $"  rack '{name}' added" : $"  rack '{name}': {P.Dst.Name} has another one with this name → added as '{res}'");
+                return rackNames[name] = res;
+            }
+            foreach (string g in wanted)
+            {
+                if (!sb.TryGetValue(("group", g), out var body))
+                {
+                    if (!db.ContainsKey(("group", g))) P.Problems.Add($"BmsRack.dat: rack group '{g}' (named by a copied flight model) is in neither theater: that station carries nothing");
+                    names[g] = g;
+                    continue;
+                }
+                var nb = Renumber(body);
+                string res = g;
+                if (db.TryGetValue(("group", g), out var have))
+                {
+                    if (Normal(have) == Normal(nb)) { names[g] = g; continue; }
+                    res = Unique("group", g);
+                }
+                db[("group", res)] = nb;
+                newGroups.Add($"definegroup {res}");
+                newGroups.AddRange(nb);
+                newGroups.Add("");
+                names[g] = res;
+                report.Add(res == g ? $"  rack group '{g}' added" : $"  rack group '{g}': {P.Dst.Name} has another one with this name (its own aircraft use it) → added as '{res}'");
+            }
+            if (newRacks.Count == 0 && newGroups.Count == 0)
+            {
+                P.Report.Add($"BmsRack.dat of {P.Dst.Name}: it already has the rack groups of the copied flight models");
+                return names;
+            }
+            string mark = $"# ── added by BMS Suite (Database Interchange from {P.Src.Name}) ──";
+            // racks before the first group (groups name racks defined above them), groups at the end
+            if (newRacks.Count > 0)
+            {
+                int at = lines.FindIndex(l => Regex.IsMatch(l.Split('#')[0], @"^\s*definegroup\b", RegexOptions.IgnoreCase));
+                if (at < 0) at = lines.Count;
+                lines.InsertRange(at, new[] { mark }.Concat(newRacks));
+            }
+            if (newGroups.Count > 0)
+            {
+                if (lines.Count > 0 && lines[^1].Trim().Length > 0) lines.Add("");
+                lines.Add(mark);
+                lines.AddRange(newGroups);
+            }
+            _racksChanged = true;
+            P.Report.Add($"BmsRack.dat of {P.Dst.Name}: rack groups and racks of the copied flight models ({newGroups.Count(l => l.StartsWith("definegroup", StringComparison.Ordinal))} group(s), {newRacks.Count(l => l.StartsWith("definerack", StringComparison.Ordinal))} rack(s)):");
+            P.Report.AddRange(report);
+            return names;
         }
 
         private static Dictionary<string, (HashSet<int> Wid, HashSet<int> Swd)> ReadRacks(string[] lines)

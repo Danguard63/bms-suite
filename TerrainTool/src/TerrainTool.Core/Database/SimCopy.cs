@@ -113,7 +113,20 @@ public static class SimCopy
 
     /// <param name="mapModel">3D model number of the source → number in the destination (copied with the plan when needed):
     /// used for the models a copied flight model points to (cockpit wings, tanker boom and rings).</param>
-    public static void Apply(Interchange.Plan p, BmsDatabase S, BmsDatabase D, string dataDir, Func<int, string, int>? mapModel = null)
+    /// <summary>The flight model file (.txtpb) of a theater's AcTypes.lst number, or null (not listed, no file, or an aircraft
+    /// flyable in BMS, whose flight model is never copied).</summary>
+    internal static string? FlightModelFile(BmsTheater t, int idx)
+    {
+        string dir = Path.Combine(TheaterSim.SimDir(t), "Acdata");
+        var list = ReadList(FindCI(dir, "AcTypes.lst"));
+        if (idx < 0 || idx >= list.Count || IsFlyable(list[idx])) return null;
+        return FindCI(dir, list[idx] + ".txtpb");
+    }
+
+    /// <param name="groupNames">Rack groups of the source → their names in the destination's BmsRack.dat (hardpoint_grp of the
+    /// copied flight models).</param>
+    public static void Apply(Interchange.Plan p, BmsDatabase S, BmsDatabase D, string dataDir, Func<int, string, int>? mapModel = null,
+                             IReadOnlyDictionary<string, string>? groupNames = null)
     {
         string srcSim = TheaterSim.SimDir(p.Src), dstSim = TheaterSim.SimDir(p.Dst), bmsSim = Path.Combine(p.Dst.DataDir, "Sim");
         if (string.Equals(Path.GetFullPath(srcSim).TrimEnd('\\', '/'), Path.GetFullPath(dstSim).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
@@ -210,7 +223,7 @@ public static class SimCopy
         foreach (var (to, (from, what)) in written)
         {
             // a flight model points to its 3D cockpit (folder) and to 3D models (wings seen from the cockpit, tanker boom and rings)
-            string? text = what == "flight model" ? FlightModelRefs(p, File.ReadAllText(from), Path.GetFileNameWithoutExtension(to), mapModel, lines) : null;
+            string? text = what == "flight model" ? FlightModelRefs(p, File.ReadAllText(from), Path.GetFileNameWithoutExtension(to), mapModel, lines, groupNames) : null;
             p.Files[to] = text != null ? (null, text) : (from, null);
         }
         foreach (var k in kinds.Values.Where(k => k.Changed))
@@ -220,6 +233,7 @@ public static class SimCopy
     }
 
     private static readonly System.Text.RegularExpressions.Regex ParentRx = new(@"^(\s*)(\w+_parent)(\s*:\s*)(-?\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+    private static readonly System.Text.RegularExpressions.Regex GroupRx = new(@"(hardpoint_grp\s*:\s*"")([^""]*)("")");
     private static readonly System.Text.RegularExpressions.Regex CockpitRx = new(@"^\s*cockpit_name\s*:\s*""([^""]*)""", System.Text.RegularExpressions.RegexOptions.Multiline);
 
     /// <summary>
@@ -228,11 +242,19 @@ public static class SimCopy
     /// (cockpitdir of the .tdf, else BMS's Data\Art\ckptart): copied into a destination with a cockpitdir of its own, reported
     /// when the destination uses BMS's (never written; BMS then shows another cockpit). Returns the new text, or null if unchanged.
     /// </summary>
-    private static string? FlightModelRefs(Interchange.Plan p, string text, string fm, Func<int, string, int>? mapModel, List<string> lines)
+    private static string? FlightModelRefs(Interchange.Plan p, string text, string fm, Func<int, string, int>? mapModel, List<string> lines,
+                                           IReadOnlyDictionary<string, string>? groupNames = null)
     {
         string res = text;
+        // rack groups (BmsRack.dat definegroup) added under another name in the destination
+        if (groupNames != null && groupNames.Any(kv => !kv.Key.Equals(kv.Value, StringComparison.Ordinal)))
+        {
+            res = GroupRx.Replace(res, m => groupNames.TryGetValue(m.Groups[2].Value, out string? n) && n != m.Groups[2].Value
+                ? m.Groups[1].Value + n + m.Groups[3].Value : m.Value);
+            if (res != text) lines.Add($"  flight model '{fm}': rack groups renamed as in the destination's BmsRack.dat");
+        }
         if (mapModel != null)
-            res = ParentRx.Replace(text, m =>
+            res = ParentRx.Replace(res, m =>
             {
                 int g = int.Parse(m.Groups[4].Value, Ci);
                 if (g <= 0) return m.Value;

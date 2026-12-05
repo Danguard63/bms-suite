@@ -173,10 +173,45 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
       string? md = TerrainTool.Core.Database.Interchange.ModelDir(es, ep.BmsObjects, cm);
       if (md != null) TerrainTool.Core.Database.Interchange.CheckTextures(tp, es, ed, md, "cockpit " + cm);
     }
-    bool ok = wrote && tp.Problems.Any(x => x.Contains("9999.dds"));
+    // 9999.dds is a virtual texture of BMS (no file anywhere): never reported as missing
+    bool ok = wrote && !tp.Problems.Any(x => x.Contains("9999.dds"));
     if (!ok) fail++;
-    Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: a texture nobody has is reported, the plan is written (EF2000 cockpit, 9999.dds)");
+    Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange: the plan is written, BMS's virtual texture 9999.dds is not reported (EF2000 cockpit)");
   } else Console.WriteLine("EF2000 DELTA test data not found: missing texture not checked");
+}
+// Interchange EF2000 DELTA → Balkans (vrfgipjp, post 467704): the weapon's sim data and the rack groups its flight model names
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange to Balkans: {what}"); }
+  string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
+  var balkans = Directory.Exists(bmsData) ? TerrainTool.Core.Campaign.BmsTheater.List(bmsData).FirstOrDefault(t => t.Name.Contains("Balkans", StringComparison.OrdinalIgnoreCase)) : null;
+  if (Directory.Exists(efData) && balkans != null) {
+    var es = TerrainTool.Core.Campaign.BmsTheater.List(efData).First();
+    string? Field(TerrainTool.Core.Database.Interchange.Plan pl, string table, int num, string f) =>
+      pl.Records.FirstOrDefault(r => r.Table == table && r.Num == num).Fields?.FirstOrDefault(x => x.Field == f).Value?.Trim();
+    string FileText(TerrainTool.Core.Database.Interchange.Plan pl, string endsWith) =>
+      pl.Files.Where(kv => kv.Key.Replace('/', '\\').EndsWith(endsWith, StringComparison.OrdinalIgnoreCase))
+              .Select(kv => kv.Value.Text ?? (kv.Value.Src != null ? File.ReadAllText(kv.Value.Src) : "")).FirstOrDefault() ?? "";
+    // Brimstone II: its CT points to SWD 602 (BRMSII → Misdata\Brimstone2.dat); Balkans' SWD end at 396
+    var wp = TerrainTool.Core.Database.Interchange.MakeEntities(es, balkans, bmsData, new List<int> { 3608 }, copySim: true);
+    int bct = wp.CtMap.GetValueOrDefault(3608, -1);
+    string mover = Field(wp, "CT", bct, "MoverDefinitionData") ?? "";
+    Expect($"Brimstone II CT {bct}: sim data renumbered (MoverDefinitionData {mover}, not 602)", mover.Length > 0 && mover != "602");
+    Expect("Brimstone II: its SWD record is copied", int.TryParse(mover, out int swd) && Field(wp, "SWD", swd, "WpnName") == "BRMSII");
+    Expect("Brimstone II: Misdata\\Brimstone2.dat is copied and listed in MisTypes.lst",
+      wp.Files.Keys.Any(k => k.EndsWith(@"Misdata\Brimstone2.dat", StringComparison.OrdinalIgnoreCase)) && FileText(wp, @"Misdata\MisTypes.lst").Contains("Brimstone2"));
+    // EF2000 AS: EF2000AS.txtpb names rack groups ef2k-*; Balkans lacks ef2k-IWP/CWP/CFP/FSUL/FSUR and has its own different ef2k-OWP/ITSPL
+    var ap = TerrainTool.Core.Database.Interchange.MakeEntities(es, balkans, bmsData, new List<int> { 6018 }, copySim: true);
+    string racks = FileText(ap, @"\bmsrack.dat"), fm = FileText(ap, @"\EF2000AS.txtpb");
+    var groups = System.Text.RegularExpressions.Regex.Matches(fm, "hardpoint_grp: \"([^\"]*)\"").Select(x => x.Groups[1].Value).Where(x => x != "0").Distinct().ToList();   // "0": no group
+    bool Defined(string kind, string name) => System.Text.RegularExpressions.Regex.IsMatch(racks, $@"^\s*define{kind}\s+{System.Text.RegularExpressions.Regex.Escape(name)}\s*(#.*)?$", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    Expect($"every group the copied flight model names is in Balkans' BmsRack.dat ({string.Join(", ", groups)})", groups.Count >= 7 && groups.All(gn => Defined("group", gn)));
+    Expect("ef2k-IWP (inner pylons, triple Brimstone) is added", Defined("group", "ef2k-IWP") && Defined("rack", "triple-brimstone"));
+    Expect("Balkans' own ef2k-OWP is kept as it is, the copy names another group", racks.Contains("pylonct 2148 # R M2k PDLCT-S") && !groups.Contains("ef2k-OWP"));
+    var iwp = System.Text.RegularExpressions.Regex.Match(racks, @"definegroup\s+ef2k-IWP\b[^\n]*\n(?:(?!\s*define)[^\n]*\n)*", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Value;
+    var pyl = System.Text.RegularExpressions.Regex.Match(iwp, @"pylonct\s+(\d+)");
+    Expect($"ef2k-IWP's pylon (CT 6004 in EF2000 DELTA) is a CT the plan adds (pylonct {pyl.Groups[1].Value})",
+      pyl.Success && int.Parse(pyl.Groups[1].Value) == ap.CtMap.GetValueOrDefault(6004, -1) && ap.Records.Any(r => r.Table == "CT" && r.Num == int.Parse(pyl.Groups[1].Value)));
+  } else Console.WriteLine("EF2000 DELTA or Balkans not found: interchange to Balkans not checked");
 }
 // Terrain leveling check: BMS levels every heightmap pixel whose corner point is inside a TLD polygon (first polygon wins)
 {
