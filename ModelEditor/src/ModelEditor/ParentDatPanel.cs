@@ -103,7 +103,7 @@ public sealed class ParentDatPanel : DockPanel
         _text.ScrollToLine(line);
     }
 
-    /// <summary>Valori calcolati dal LOD 0: si possono copiare nel testo con "Apply".</summary>
+    /// <summary>Valori calcolati dai file dei LOD (il raggio da tutti i LOD): si possono copiare nel testo.</summary>
     private void Suggest()
     {
         if (_dir == null) return;
@@ -122,11 +122,8 @@ public sealed class ParentDatPanel : DockPanel
                 maxDof = Math.Max(maxDof, sc.Dofs.Count == 0 ? -1 : sc.Dofs.Max(d => d.Number));
                 maxSw = Math.Max(maxSw, sc.Switches.Count == 0 ? -1 : sc.Switches.Max(s => s.Number));
                 maxSlot = Math.Max(maxSlot, sc.Slots.Count == 0 ? -1 : sc.Slots.Max(s => s.Number));
-                if (i == 0)
-                {
-                    var pos = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();
-                    for (int k = 0; k + 2 < pos.Length; k += 3) radius = Math.Max(radius, Math.Sqrt(pos[k] * pos[k] + pos[k + 1] * pos[k + 1] + pos[k + 2] * pos[k + 2]));
-                }
+                var pos = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();   // raggio: tutti i LOD
+                for (int k = 0; k + 2 < pos.Length; k += 3) radius = Math.Max(radius, Math.Sqrt(pos[k] * pos[k] + pos[k + 1] * pos[k + 1] + pos[k + 2] * pos[k + 2]));
             }
             catch (Exception e) { sb.AppendLine($"LOD {i}: {e.Message}"); }
         }
@@ -137,6 +134,8 @@ public sealed class ParentDatPanel : DockPanel
                      $"Switches   = {sws}   (now {cur("Switches")})\n" +
                      $"radius     = {radius:0.##} ft   (Dimensions now {cur("Dimensions")})\n" +
                      $"slots      = {maxSlot + 1}   (AddSlot lines now {p.All("AddSlot").Count()})\n\n" +
+                     (radius > 0 && lods[^1].Item2 < (radius > 3000 ? 10 * radius : radius)
+                         ? $"The last LOD ends at {lods[^1].Item2:0} ft: BMS draws nothing farther than that from the origin. For a model this size use 1000000 or more (not changed here).\n\n" : "") +
                      "Yes = write Dofs and Switches (only if larger than now) and the radius into the text (not saved yet).\n" +
                      "The bounding box and the slot positions are not changed.\n");
         if (MessageBox.Show(Window.GetWindow(this), sb.ToString(), "Suggest values", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;

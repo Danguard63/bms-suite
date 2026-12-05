@@ -223,6 +223,25 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   ExpectT("the report has a CSV", rep.ToCsv().Split('\n').Length >= 6);
   Directory.Delete(tr, true);
 }
+// Parent.dat size check: BMS culls with max(radius, farthest corner of the Dimensions box) and draws nothing past the last AddLOD
+{
+  void ExpectS(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} model size: {what}"); }
+  var town = TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 28520.24, -16572.24, -10118.07, 15436.83, 18454.26, -137.93, 0 }, new[] { 20000.0 }, 28000, 15000);
+  ExpectS("a town whose last LOD ends inside it is reported", town.Any(i => i.Severity == "Warning" && i.Text.Contains("20000") && i.Text.Contains("28000")));
+  ExpectS("its radius is fine (no radius message)", !town.Any(i => i.Text.Contains("radius")));
+  ExpectS("its origin far from the middle is noted", town.Any(i => i.Severity == "Info" && i.Text.Contains("15000")));
+  var small = TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 100.0, -10, 10, -10, 10, -5, 0 }, new[] { 6000.0, 60000 }, 400, 0);
+  ExpectS("a radius too small for the vertices is a warning with the value to use", small.Any(i => i.Severity == "Warning" && i.Text.Contains("culling") && i.Text.Contains("400")));
+  var corner = TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 10.0, -300, 300, -200, 200, -50, 0 }, new[] { 60000.0 }, 350, 0);
+  ExpectS("the box corner raises the radius as in BMS (no warning)", corner.Count == 0);
+  var big = TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 8000.0, -5000, 5000, -5000, 5000, -100, 0 }, new[] { 40000.0 }, 8000, 0);
+  ExpectS("a large model with a near last LOD gets the stock advice", big.Any(i => i.Severity == "Info" && i.Text.Contains("1,000,000")));
+  ExpectS("a large model with a far last LOD is fine", TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 8000.0, -5000, 5000, -5000, 5000, -100, 0 }, new[] { 1000000.0 }, 8000, 0).Count == 0);
+  string m2663 = Path.Combine(Path.GetDirectoryName(bmsObjects)!, "objects", "Models", "2663");
+  if (Directory.Exists(m2663))
+    ExpectS("stock model 2663 (13,000 ft) has no size warning", !TerrainTool.Core.Models.ModelChecks.Check(m2663).Any(i => i.Severity != "Info" && (i.Text.Contains("LOD ends") || i.Text.Contains("culling"))));
+  else Console.WriteLine("stock model 2663 not found: not checked");
+}
 // Launcher: a program Windows refuses to start gets an explanation (Dardo_01: CampaignEditor.exe "cannot access")
 {
   void Expect2(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }

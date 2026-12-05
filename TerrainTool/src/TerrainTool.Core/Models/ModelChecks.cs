@@ -112,6 +112,8 @@ public static class ModelChecks
 
         int slotLines = p.All("AddSlot").Count();
         BmlScene? first = null;
+        double reach = 0;
+        double[] lo = { double.MaxValue, double.MaxValue }, hi = { double.MinValue, double.MinValue };
         var badDofs = new List<string>();
         var parentInfo = new BmlModel.ParentInfo(modelDir, Math.Max(1, sets), lods.Select(x => (x.File, x.Dist)).ToList(), 0);
         for (int i = 0; i < lods.Count; i++)
@@ -123,6 +125,14 @@ public static class ModelChecks
             try { sc = BmlScene.Load(parentInfo, i, 0, modelsRoot, textureDirs ?? Array.Empty<string>()); }
             catch (Exception e) { Add(ModelIssue.Error, $"LOD {i}: {lods[i].File} cannot be read – {e.Message}"); continue; }
             first ??= sc;
+            // quanto si allontana dall'origine (tutti i LOD), assi di BMS: x avanti = Z del BML, y destra = X, z giu' = -Y
+            var pp = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();
+            for (int k = 0; k + 2 < pp.Length; k += 3)
+            {
+                double bx = pp[k + 2], by = pp[k], bz = -pp[k + 1];
+                reach = Math.Max(reach, Math.Sqrt(bx * bx + by * by + bz * bz));
+                lo[0] = Math.Min(lo[0], bx); hi[0] = Math.Max(hi[0], bx); lo[1] = Math.Min(lo[1], by); hi[1] = Math.Max(hi[1], by);
+            }
             int maxDof = sc.Dofs.Count == 0 ? -1 : sc.Dofs.Max(d => d.Number), maxSw = sc.Switches.Count == 0 ? -1 : sc.Switches.Max(s => s.Number);
             if (maxDof >= dofsMax) Add(ModelIssue.Error, $"LOD {i} uses DOF {maxDof} but Dofs = {dofsMax} (must be at least {maxDof + 1})");
             if (maxSw >= swMax) Add(maxSw == 0 ? ModelIssue.Warning : ModelIssue.Error, $"LOD {i} uses switch {maxSw} but Switches = {swMax} (must be at least {maxSw + 1})");
@@ -149,21 +159,60 @@ public static class ModelChecks
         if (first != null && slotLines > 0 && first.Slots.Count == 0)
             Add(ModelIssue.Info, $"Parent.dat lists {slotLines} AddSlot but LOD 0 has no slot nodes");
 
-        // dimensioni: il raggio dichiarato contro quello del LOD 0
+        // dimensioni: raggio e distanze dei LOD contro quanto si estende il modello
         var dim = p.First("Dimensions");
-        if (deep && first != null && dim != null && dim.Values.Length >= 1 && ParentDat.Num(dim.Values[0], out double rad))
+        if (deep && reach > 0 && dim != null && dim.Values.Length >= 7)
         {
-            var pos = first.Pose().Meshes.SelectMany(m => m.Positions).ToArray();
-            if (pos.Length >= 3)
+            var dims = dim.Values.Take(7).Select(v => ParentDat.Num(v, out double d) ? d : double.NaN).ToArray();
+            if (dims.All(double.IsFinite))
             {
-                double r = 0;
-                for (int i = 0; i + 2 < pos.Length; i += 3) r = Math.Max(r, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]);
-                r = Math.Sqrt(r);
-                if (rad <= 0) Add(ModelIssue.Error, $"Dimensions radius = {rad}");
-                else if (rad < r * 0.8)
-                    Add(ModelIssue.Info, $"Dimensions radius {rad:0.#} ft, but LOD 0 reaches {r:0.#} ft from the centre: parts may disappear at the edge of the screen (BMS uses it for culling)");
+                double cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2;
+                foreach (var i in SizeRules(dims, lods.Select(x => x.Dist).Where(double.IsFinite).ToList(), reach, Math.Sqrt(cx * cx + cy * cy)))
+                    res.Add(i with { Model = id });
             }
         }
+        return res;
+    }
+
+    /// <summary>
+    /// Raggio e LOD di Parent.dat contro la grandezza del modello, con le regole di BMS. dims = i 7 valori di Dimensions
+    /// (raggio, minX maxX minY maxY minZ maxZ, piedi, x avanti, y destra, z giu'); lodDistances = distanze di AddLOD in ordine;
+    /// reach = distanza massima di un vertice dall'origine (tutti i LOD); centreOffset = distanza in pianta del centro del
+    /// modello dall'origine. BMS: raggio usato = max(raggio, angolo piu' lontano del box di Dimensions), serve per scartare
+    /// gli oggetti fuori dallo schermo; oltre la distanza dell'ultimo LOD (dall'origine, per il fattore LOD della grafica)
+    /// non disegna niente.
+    /// </summary>
+    public static List<ModelIssue> SizeRules(double[] dims, IReadOnlyList<double> lodDistances, double reach, double centreOffset)
+    {
+        var res = new List<ModelIssue>();
+        void Add(string sev, string t) => res.Add(new ModelIssue(sev, "", t));
+        var ci = CultureInfo.InvariantCulture;
+        string Ft(double v) => Math.Round(v).ToString("0", ci);
+        reach = Math.Ceiling(reach);
+        double cx = Math.Max(-dims[1], dims[2]), cy = Math.Max(-dims[3], dims[4]), cz = Math.Max(-dims[5], dims[6]);
+        double eff = Math.Max(dims[0], Math.Sqrt(cx * cx + cy * cy + cz * cz));
+        if (eff <= 0) Add(ModelIssue.Error, "Dimensions radius and box are 0: BMS cannot tell when the model is on screen");
+        else if (eff < reach * 0.8 && reach - eff > 100)
+            Add(ModelIssue.Warning, $"BMS uses a radius of {Ft(eff)} ft for culling (the Dimensions radius, or the farthest corner of its box if larger), " +
+                                    $"but the model reaches {Ft(reach)} ft from its origin: it disappears when its origin leaves the screen while parts are still in view. " +
+                                    $"Set the radius to at least {Ft(reach)}.");
+        else if (eff < reach * 0.8)
+            Add(ModelIssue.Info, $"Dimensions radius {Ft(eff)} ft is less than the model's reach ({Ft(reach)} ft): its edges can pop at the border of the screen");
+        if (lodDistances.Count > 0)
+        {
+            double last = lodDistances[^1];
+            string nm = last < 6076 ? "" : " (" + (last / 6076.12).ToString(last < 60761 ? "0.#" : "#,0", ci) + " nm)";
+            if (last < reach)
+                Add(ModelIssue.Warning, $"the last LOD ends at {Ft(last)} ft{nm} from the origin, but the model reaches {Ft(reach)} ft from it: " +
+                                        "nothing is drawn beyond that distance, so the model vanishes while you are still over part of it. " +
+                                        "Large stock models end their last LOD at 1,000,000 or 10,000,000 ft.");
+            else if (reach > 3000 && last < 10 * reach)
+                Add(ModelIssue.Info, $"large model ({Ft(reach)} ft from its origin) whose last LOD ends at {Ft(last)} ft{nm}: beyond that it is not drawn " +
+                                     "(the distance is also scaled by the graphics LOD setting). Large stock models use 1,000,000 or 10,000,000 ft.");
+        }
+        if (reach > 1000 && centreOffset > 0.5 * reach)
+            Add(ModelIssue.Info, $"the middle of the model is {Ft(centreOffset)} ft from its origin: BMS measures LOD distances and culling from the origin, " +
+                                 "so the model switches LOD and disappears earlier on one side than on the other");
         return res;
     }
 
