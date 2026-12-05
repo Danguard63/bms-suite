@@ -112,6 +112,7 @@ public sealed class ParentDatPanel : DockPanel
         if (lods.Count == 0) { MessageBox.Show(Window.GetWindow(this), "Parent.dat has no AddLOD.", "Suggest values"); return; }
         int maxDof = -1, maxSw = -1, maxSlot = -1;
         double radius = 0;
+        double floorZ = p.First("Dimensions") is { Values.Length: >= 7 } dl && ParentDat.Num(dl.Values[6], out double mz) ? Math.Max(0, mz) : double.PositiveInfinity;
         var info = new BmlModel.ParentInfo(_dir, 1, lods, 0);
         var sb = new StringBuilder();
         for (int i = 0; i < lods.Count; i++)
@@ -122,8 +123,8 @@ public sealed class ParentDatPanel : DockPanel
                 maxDof = Math.Max(maxDof, sc.Dofs.Count == 0 ? -1 : sc.Dofs.Max(d => d.Number));
                 maxSw = Math.Max(maxSw, sc.Switches.Count == 0 ? -1 : sc.Switches.Max(s => s.Number));
                 maxSlot = Math.Max(maxSlot, sc.Slots.Count == 0 ? -1 : sc.Slots.Max(s => s.Number));
-                var pos = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();   // raggio: tutti i LOD
-                for (int k = 0; k + 2 < pos.Length; k += 3) radius = Math.Max(radius, Math.Sqrt(pos[k] * pos[k] + pos[k + 1] * pos[k + 1] + pos[k + 2] * pos[k + 2]));
+                var pos = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();   // raggio: tutti i LOD, senza le fondamenta sotto il box
+                radius = Math.Max(radius, ModelChecks.VisibleReach(pos, floorZ));
             }
             catch (Exception e) { sb.AppendLine($"LOD {i}: {e.Message}"); }
         }

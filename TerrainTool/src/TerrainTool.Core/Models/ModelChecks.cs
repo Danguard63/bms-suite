@@ -114,6 +114,8 @@ public static class ModelChecks
         BmlScene? first = null;
         double reach = 0;
         double[] lo = { double.MaxValue, double.MaxValue }, hi = { double.MinValue, double.MinValue };
+        // fondo del box di Dimensions (z giu'): sotto c'e' il terreno (fondamenta degli edifici), non conta per il raggio
+        double floorZ = p.First("Dimensions") is { Values.Length: >= 7 } dl && ParentDat.Num(dl.Values[6], out double mz) ? Math.Max(0, mz) : double.PositiveInfinity;
         var badDofs = new List<string>();
         var parentInfo = new BmlModel.ParentInfo(modelDir, Math.Max(1, sets), lods.Select(x => (x.File, x.Dist)).ToList(), 0);
         for (int i = 0; i < lods.Count; i++)
@@ -127,10 +129,10 @@ public static class ModelChecks
             first ??= sc;
             // quanto si allontana dall'origine (tutti i LOD), assi di BMS: x avanti = Z del BML, y destra = X, z giu' = -Y
             var pp = sc.Pose().Meshes.SelectMany(m => m.Positions).ToArray();
+            reach = Math.Max(reach, VisibleReach(pp, floorZ));
             for (int k = 0; k + 2 < pp.Length; k += 3)
             {
-                double bx = pp[k + 2], by = pp[k], bz = -pp[k + 1];
-                reach = Math.Max(reach, Math.Sqrt(bx * bx + by * by + bz * bz));
+                double bx = pp[k + 2], by = pp[k];
                 lo[0] = Math.Min(lo[0], bx); hi[0] = Math.Max(hi[0], bx); lo[1] = Math.Min(lo[1], by); hi[1] = Math.Max(hi[1], by);
             }
             int maxDof = sc.Dofs.Count == 0 ? -1 : sc.Dofs.Max(d => d.Number), maxSw = sc.Switches.Count == 0 ? -1 : sc.Switches.Max(s => s.Number);
@@ -175,6 +177,22 @@ public static class ModelChecks
     }
 
     /// <summary>
+    /// Distanza massima dall'origine dei vertici di un BML (x destra, y su, z avanti), con quelli piu' in basso di floorZ
+    /// (piedi sotto l'origine, il fondo del box di Dimensions) portati a quella profondita': le fondamenta sotto il terreno
+    /// non si vedono sparire.
+    /// </summary>
+    public static double VisibleReach(float[] positions, double floorZ)
+    {
+        double r2 = 0;
+        for (int k = 0; k + 2 < positions.Length; k += 3)
+        {
+            double x = positions[k], z = positions[k + 2], down = Math.Min(-positions[k + 1], floorZ);
+            r2 = Math.Max(r2, x * x + z * z + down * down);
+        }
+        return Math.Sqrt(r2);
+    }
+
+    /// <summary>
     /// Raggio e LOD di Parent.dat contro la grandezza del modello, con le regole di BMS. dims = i 7 valori di Dimensions
     /// (raggio, minX maxX minY maxY minZ maxZ, piedi, x avanti, y destra, z giu'); lodDistances = distanze di AddLOD in ordine;
     /// reach = distanza massima di un vertice dall'origine (tutti i LOD); centreOffset = distanza in pianta del centro del
@@ -193,9 +211,8 @@ public static class ModelChecks
         double eff = Math.Max(dims[0], Math.Sqrt(cx * cx + cy * cy + cz * cz));
         if (eff <= 0) Add(ModelIssue.Error, "Dimensions radius and box are 0: BMS cannot tell when the model is on screen");
         else if (eff < reach * 0.8 && reach - eff > 100)
-            Add(ModelIssue.Warning, $"BMS uses a radius of {Ft(eff)} ft for culling (the Dimensions radius, or the farthest corner of its box if larger), " +
-                                    $"but the model reaches {Ft(reach)} ft from its origin: it disappears when its origin leaves the screen while parts are still in view. " +
-                                    $"Set the radius to at least {Ft(reach)}.");
+            Add(ModelIssue.Warning, $"culling radius {Ft(eff)} ft (radius or box corner), but the model reaches {Ft(reach)} ft from its origin: " +
+                                    $"it can vanish while parts are on screen. Set the radius to at least {Ft(reach)}.");
         else if (eff < reach * 0.8)
             Add(ModelIssue.Info, $"Dimensions radius {Ft(eff)} ft is less than the model's reach ({Ft(reach)} ft): its edges can pop at the border of the screen");
         if (lodDistances.Count > 0)
@@ -203,9 +220,8 @@ public static class ModelChecks
             double last = lodDistances[^1];
             string nm = last < 6076 ? "" : " (" + (last / 6076.12).ToString(last < 60761 ? "0.#" : "#,0", ci) + " nm)";
             if (last < reach)
-                Add(ModelIssue.Warning, $"the last LOD ends at {Ft(last)} ft{nm} from the origin, but the model reaches {Ft(reach)} ft from it: " +
-                                        "nothing is drawn beyond that distance, so the model vanishes while you are still over part of it. " +
-                                        "Large stock models end their last LOD at 1,000,000 or 10,000,000 ft.");
+                Add(ModelIssue.Warning, $"the last LOD ends at {Ft(last)} ft{nm} but the model reaches {Ft(reach)} ft from its origin: " +
+                                        "nothing is drawn farther away, so it vanishes while you are still over it. Large stock models use 1,000,000 or 10,000,000.");
             else if (reach > 3000 && last < 10 * reach)
                 Add(ModelIssue.Info, $"large model ({Ft(reach)} ft from its origin) whose last LOD ends at {Ft(last)} ft{nm}: beyond that it is not drawn " +
                                      "(the distance is also scaled by the graphics LOD setting). Large stock models use 1,000,000 or 10,000,000 ft.");

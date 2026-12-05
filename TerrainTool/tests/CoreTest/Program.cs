@@ -237,6 +237,13 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
   var big = TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 8000.0, -5000, 5000, -5000, 5000, -100, 0 }, new[] { 40000.0 }, 8000, 0);
   ExpectS("a large model with a near last LOD gets the stock advice", big.Any(i => i.Severity == "Info" && i.Text.Contains("1,000,000")));
   ExpectS("a large model with a far last LOD is fine", TerrainTool.Core.Models.ModelChecks.SizeRules(new[] { 8000.0, -5000, 5000, -5000, 5000, -100, 0 }, new[] { 1000000.0 }, 8000, 0).Count == 0);
+  // BML vertices (x right, y up, z forward): tower top 89 ft up, a foundation skirt 293 ft under the ground, a corner 100/100 ft away
+  var tower = new float[] { 0, 89, 0, 0, -293, 0, 100, 0, 100 };
+  ExpectS("geometry under the bottom of the box (buried skirt) does not count", Math.Abs(TerrainTool.Core.Models.ModelChecks.VisibleReach(tower, 0) - 141.42) < 0.1);
+  ExpectS("geometry inside the box counts (aircraft belly)", Math.Abs(TerrainTool.Core.Models.ModelChecks.VisibleReach(tower, 300) - 293) < 0.1);
+  string m1047 = Path.Combine(Path.GetDirectoryName(bmsObjects)!, "objects", "Models", "1047");
+  if (Directory.Exists(m1047))
+    ExpectS("stock building 1047 (buried skirt) gets no culling warning", !TerrainTool.Core.Models.ModelChecks.Check(m1047).Any(i => i.Text.Contains("culling")));
   string m2663 = Path.Combine(Path.GetDirectoryName(bmsObjects)!, "objects", "Models", "2663");
   if (Directory.Exists(m2663))
     ExpectS("stock model 2663 (13,000 ft) has no size warning", !TerrainTool.Core.Models.ModelChecks.Check(m2663).Any(i => i.Severity != "Info" && (i.Text.Contains("LOD ends") || i.Text.Contains("culling"))));
