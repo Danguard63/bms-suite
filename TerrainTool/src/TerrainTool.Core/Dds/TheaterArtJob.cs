@@ -525,7 +525,7 @@ public sealed class TheaterArtJob : TextureJob
     /// <summary>Il file delle regioni PAK della campagna (&lt;teatro&gt;.pak): CampaignEdits, Output\Install, BMS, vecchio add-on.</summary>
     private static string? PakFile(TextureContext c)
     {
-        string addOn = new DirectoryInfo(c.Project.OldTheaterFolder).Name;
+        string addOn = c.Project.AddOnName;
         string? data = AssembleJob.FindDataDir(c.Project.KoreaNewTerrain);
         foreach (var dir in new[] { Path.Combine(c.Project.ProjectFolder, "CampaignEdits"), Path.Combine(c.Project.ProjectFolder, "Output", "Install", addOn, "Campaign"),
                                     data == null ? "" : Path.Combine(data, addOn, "Campaign"), Path.Combine(c.Project.OldTheaterFolder, "Campaign") })

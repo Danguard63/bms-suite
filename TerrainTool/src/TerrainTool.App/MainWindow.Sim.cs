@@ -9,7 +9,7 @@ namespace TerrainTool.App;
 /// </summary>
 public partial class MainWindow
 {
-    private string AddOnName => new System.IO.DirectoryInfo(_project.OldTheaterFolder).Name;
+    private string AddOnName => _project.AddOnName;
 
     private async void OnInstallSim(object sender, RoutedEventArgs e)
     {

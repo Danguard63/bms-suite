@@ -34,7 +34,7 @@ public sealed class TheaterInstaller
     public TheaterInstaller(TheaterProject p)
     {
         _p = p;
-        AddOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        AddOn = p.AddOnName;
         var d = new DirectoryInfo(p.KoreaNewTerrain);
         while (d != null && !d.Name.Equals("Data", StringComparison.OrdinalIgnoreCase)) d = d.Parent;
         DataDir = d?.FullName ?? "";

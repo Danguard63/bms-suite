@@ -29,7 +29,7 @@ public sealed class CampaignTree
 
     public static string? FindTemplate(TheaterProject p)
     {
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string? data = CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain);
         string? bmsCamp = data != null ? Path.Combine(data, addOn, "Campaign") : null;
         static string? Find(string? dir) => dir != null && Directory.Exists(dir)
@@ -85,7 +85,7 @@ public sealed class CampaignTree
         // collegamenti interrotti: celle della campagna rigenerate da BMS (*.terrain.binpb nella cartella Campaign dell'add-on)
         try
         {
-            string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+            string addOn = p.AddOnName;
             string? data = CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain);
             string? bmsCamp = p.IsInstalledTheater ? p.SourceCampaignDir : data != null ? Path.Combine(data, addOn, "Campaign") : null;
             string? cache = bmsCamp != null && Directory.Exists(bmsCamp) ? Directory.EnumerateFiles(bmsCamp, "*.terrain.binpb").FirstOrDefault() : null;

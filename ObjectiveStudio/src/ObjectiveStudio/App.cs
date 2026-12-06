@@ -102,7 +102,7 @@ public sealed class App : Application
             try
             {
                 var p = TerrainTool.Core.Project.TheaterProject.Load(f);
-                if (!string.IsNullOrWhiteSpace(p.OldTheaterFolder) && string.Equals(new DirectoryInfo(p.OldTheaterFolder).Name, addOn, StringComparison.OrdinalIgnoreCase)
+                if (!string.IsNullOrWhiteSpace(p.OldTheaterFolder) && string.Equals(p.AddOnName, addOn, StringComparison.OrdinalIgnoreCase)
                     && Directory.Exists(Path.Combine(p.ProjectFolder, "Output", "Install", addOn)))
                     return f;
             }

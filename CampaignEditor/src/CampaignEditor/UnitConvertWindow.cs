@@ -44,7 +44,7 @@ public sealed class UnitConvertWindow : Window
         Title = "Convert campaigns – old add-on database → BMS 4.38";
         Width = 1300; Height = 950;
         _edits = ObjectsJob.CampaignEditsFolder(p);
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         _installCamp = Path.Combine(p.ProjectFolder, "Output", "Install", addOn, "Campaign");
         _oldCamp = Path.Combine(p.OldTheaterFolder, "Campaign");
 

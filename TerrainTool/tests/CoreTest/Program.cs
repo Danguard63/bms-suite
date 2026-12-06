@@ -528,5 +528,21 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("Korea or Balkans not installed: CampObjData check skipped");
 }
 
+// a new project has no old theater of its own (not the author's E:\Add-On Mideast128); the add-on name then comes from the project
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} new project: {what}"); }
+  var np = new TerrainTool.Core.Project.TheaterProject();
+  np.Theater.Name = "US Southwest";
+  E($"no old theater by default ('{np.OldTheaterFolder}')", np.OldTheaterFolder == "");
+  E($"add-on name without old theater: {np.AddOnName}", np.AddOnName == "Add-On US Southwest");
+  np.OldTheaterFolder = @"C:\Falcon BMS 4.38\Data\Add-On USSouthwest";
+  E($"add-on name from the old theater: {np.AddOnName}", np.AddOnName == "Add-On USSouthwest");
+  string bdn = @"C:\Falcon BMS 4.38\Data";
+  if (Directory.Exists(bdn)) {
+    var balT = CC.BmsTheater.List(bdn).First(t => t.Name.Contains("Balkans", StringComparison.OrdinalIgnoreCase));
+    E($"from an installed theater: {CC.TheaterWorkspace.AddOnRoot(balT)}", CC.TheaterWorkspace.AddOnRoot(balT).Equals(Path.Combine(bdn, "Add-On Balkans"), StringComparison.OrdinalIgnoreCase));
+  }
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;

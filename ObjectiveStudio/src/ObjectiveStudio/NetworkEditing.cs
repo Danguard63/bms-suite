@@ -217,7 +217,7 @@ public sealed partial class EditorMap
     private (List<string> Files, CampaignDb Db) CampaignSources()
     {
         var p = _d.Project;
-        string addOn = new System.IO.DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string? data = CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain);
         var dirs = new[]
         {

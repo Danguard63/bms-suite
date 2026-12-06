@@ -150,7 +150,7 @@ public static class ObjectChangeApplier
             if (File.Exists(xmlIn)) File.WriteAllText(xmlOut, net.ApplyToCampObjData(File.ReadAllText(xmlIn)), new UTF8Encoding(true));
             int nf = 0;
             // database installato dal progetto (serve a leggere bene le unita' dei salvataggi), se no quello del vecchio add-on
-            string addOnName = new DirectoryInfo(p.OldTheaterFolder).Name;
+            string addOnName = p.AddOnName;
             var db = CampaignDb.Load(DbDirs(p).Where(Directory.Exists));
             foreach (var (src, name) in jobs)
             {
@@ -198,7 +198,7 @@ public static class ObjectChangeApplier
     public static IEnumerable<string> DbDirs(TheaterProject p)
     {
         if (p.IsInstalledTheater) return new[] { ObjectsJob.InstalledObjectsOut(p), p.SourceObjectsDir };
-        string addOnName = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOnName = p.AddOnName;
         return new[] { Path.Combine(p.ProjectFolder, "Output", "Install", addOnName, "Terrdata", ObjectsJob.FolderName), Path.Combine(p.OldTheaterFolder, "Terrdata", "objects") };
     }
 
@@ -209,7 +209,7 @@ public static class ObjectChangeApplier
         var te = jobs.FirstOrDefault(j => j.Dst.Equals("Te_New_Nt.tac", StringComparison.OrdinalIgnoreCase));
         if (te.Dst == null) return;
         string teFile = File.Exists(Path.Combine(campOut, te.Dst)) ? Path.Combine(campOut, te.Dst) : te.Src;
-        string addOnName = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOnName = p.AddOnName;
         var db = CampaignDb.Load(DbDirs(p).Where(Directory.Exists));
         var d = CampaignDoc.Load(teFile, db.ClassOf);
         string xml = File.ReadAllText(xmlOut);
@@ -245,7 +245,7 @@ public static class ObjectChangeApplier
     /// </summary>
     private static void SyncTypes(TheaterProject p, string campOut, string oldCamp, string campEdits, List<(string Src, string Dst)> jobs, List<string> notes)
     {
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string ctXml = p.IsInstalledTheater ? Path.Combine(ObjectsJob.InstalledObjectsOut(p), "Falcon4_CT.xml")
                                             : Path.Combine(p.ProjectFolder, "Output", "Install", addOn, "Terrdata", ObjectsJob.FolderName, "Falcon4_CT.xml");
         string finalXml = Path.Combine(campOut, "CampObjData.XML"), origXml = p.IsInstalledTheater ? TheaterCampObj.ForProject(p, out _) ?? Path.Combine(oldCamp, "CampObjData.XML") : Path.Combine(oldCamp, "CampObjData.XML");

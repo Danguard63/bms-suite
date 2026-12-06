@@ -128,7 +128,7 @@ public sealed class CampaignWorkspace
 
     public static CampaignWorkspace FromProject(TheaterProject p)
     {
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string photo = Path.Combine(p.OutputNewTerrain, "Photoreal", "4K");
         return new CampaignWorkspace
         {

@@ -17,13 +17,13 @@ public static class ProjectCampaign
         var d = new DirectoryInfo(p.KoreaNewTerrain);
         while (d != null && !d.Name.Equals("Data", StringComparison.OrdinalIgnoreCase)) d = d.Parent;
         if (d == null) return null;
-        string t = Path.Combine(d.FullName, new DirectoryInfo(p.OldTheaterFolder).Name, "Campaign");
+        string t = Path.Combine(d.FullName, p.AddOnName, "Campaign");
         return Directory.Exists(t) ? t : null;
     }
 
     /// <summary>Output\Install\&lt;add-on&gt;\Campaign of the project.</summary>
     public static string InstallCopy(TheaterProject p) =>
-        Path.Combine(p.ProjectFolder, "Output", "Install", new DirectoryInfo(p.OldTheaterFolder).Name, "Campaign");
+        Path.Combine(p.ProjectFolder, "Output", "Install", p.AddOnName, "Campaign");
 
     /// <summary>Files of src (not in subfolders, not the tool's notes) missing in target or with other contents.</summary>
     public static List<string> Changed(string src, string target)

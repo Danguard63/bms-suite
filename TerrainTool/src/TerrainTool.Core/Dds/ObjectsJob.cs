@@ -143,7 +143,7 @@ public sealed partial class ObjectsJob : TextureJob
         var notes = new List<string>();
         _genericRunways.Clear();
         string bms = BmsObjects(c)!, old = OldObjects(c)!;
-        string addOn = new DirectoryInfo(c.Project.OldTheaterFolder).Name;
+        string addOn = c.Project.AddOnName;
         string install = Path.Combine(c.Project.ProjectFolder, "Output", "Install");
         string dst = Path.Combine(install, addOn, "Terrdata", FolderName);
         if (c.Project.IsProtectedPath(dst)) throw new InvalidOperationException("Output folder is protected.");
@@ -751,7 +751,7 @@ public sealed partial class ObjectsJob : TextureJob
     {
         var res = new Dictionary<int, int>();
         var p = c.Project;
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string? data = TerrainTool.Core.Campaign.CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain);
         string? bmsCamp = data != null ? Path.Combine(data, addOn, "Campaign") : null;
         string? cache = bmsCamp != null && Directory.Exists(bmsCamp) ? Directory.EnumerateFiles(bmsCamp, "*.terrain.binpb").FirstOrDefault() : null;
@@ -1286,7 +1286,7 @@ public sealed partial class ObjectsJob : TextureJob
         Dictionary<int, int> ocdType, string outOrd, List<string> notes, Dictionary<int, TerrainTool.Core.Editor.CoastalRow> coastBefore)
     {
         var p = c.Project;
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string? data = TerrainTool.Core.Campaign.CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain);
         string? bmsCamp = data != null ? Path.Combine(data, addOn, "Campaign") : null;
         string? Find(string? dir) => dir != null && Directory.Exists(dir)

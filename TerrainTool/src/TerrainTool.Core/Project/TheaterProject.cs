@@ -16,7 +16,10 @@ public sealed class TheaterProject
     public string KoreaNewTerrain { get; set; } = @"C:\Falcon BMS 4.38\Data\TerrData\Korea\NewTerrain";
     public string TerrainBuilderFolder { get; set; } = @"C:\TerrainBuilder";
     /// <summary>Vecchio teatro usato come base (solo lettura).</summary>
-    public string OldTheaterFolder { get; set; } = @"E:\Add-On Mideast128";
+    public string OldTheaterFolder { get; set; } = "";
+    /// <summary>Name of the theater's add-on folder in BMS: the old theater's folder, or "Add-On &lt;project&gt;" when there is none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string AddOnName => string.IsNullOrWhiteSpace(OldTheaterFolder) ? "Add-On " + Theater.Name : new DirectoryInfo(OldTheaterFolder).Name;
 
     public string OutputNewTerrain => !string.IsNullOrWhiteSpace(NewTerrainFolder) ? NewTerrainFolder : Path.Combine(ProjectFolder, "Output", "NewTerrain");
 

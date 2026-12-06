@@ -126,6 +126,11 @@ public partial class MainWindow : Window
             p.Theater.CenterLon = Math.Round(area.CenterLon, 2);
         }
         p.Theater.Name = name;
+        // old theater: the installed theater the project starts from; the Mideast list goes with BMS's Add-On Mideast128 when it is there
+        if (choice == NewProjectWindow.Start.Theater && start!.SourceTheater is { } srcT)
+            p.OldTheaterFolder = global::TerrainTool.Core.Campaign.TheaterWorkspace.AddOnRoot(srcT);
+        else if (choice == NewProjectWindow.Start.Mideast && global::TerrainTool.Core.Campaign.CampaignWorkspace.BmsDataDir(p.KoreaNewTerrain) is { } bd && Directory.Exists(Path.Combine(bd, "Add-On Mideast128")))
+            p.OldTheaterFolder = Path.Combine(bd, "Add-On Mideast128");
         string csv = Path.Combine(folder, "airbases.csv");
         if (!File.Exists(csv))
         {

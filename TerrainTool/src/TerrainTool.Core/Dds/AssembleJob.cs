@@ -65,7 +65,7 @@ public sealed class AssembleJob : TextureJob
         var notes = new List<string>();
         string tdfPath = OldTdf(c)!;
         var tdf = ParseTdf(File.ReadAllLines(tdfPath));
-        string addOn = new DirectoryInfo(c.Project.OldTheaterFolder).Name;          // es. "Add-On Mideast128"
+        string addOn = c.Project.AddOnName;          // es. "Add-On Mideast128"
         string terrDir = tdf.GetValueOrDefault("terraindir") ?? $@"{addOn}\Terrdata\{c.Project.Theater.Name}";
         // percorso relativo alla cartella Data → relativo alla radice dell'add-on
         string relTerr = terrDir.StartsWith(addOn + "\\", StringComparison.OrdinalIgnoreCase) ? terrDir[(addOn.Length + 1)..] : terrDir;

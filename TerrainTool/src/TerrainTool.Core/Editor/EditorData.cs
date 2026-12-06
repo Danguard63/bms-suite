@@ -163,7 +163,7 @@ public sealed class EditorData
     {
         Project = p;
         bool installed = p.IsInstalledTheater;
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         string install = Path.Combine(p.ProjectFolder, "Output", "Install", addOn);
         // theater installed in BMS: its own objects database, read only (the edits stay in the work folder)
         ObjectsDir = installed ? p.SourceObjectsDir : Path.Combine(install, "Terrdata", ObjectsJob.FolderName);

@@ -53,7 +53,7 @@ public sealed class MainWindow : Window
 
     private static Button Btn(string t, bool bold = false) => new() { Content = t, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
 
-    private string AddOnName => new DirectoryInfo(_p.OldTheaterFolder).Name;
+    private string AddOnName => _p.AddOnName;
     private string SimInstallDir => Path.Combine(_p.ProjectFolder, "Output", "Install", AddOnName, TheaterSimData.SimRel);
     /// <summary>The theater installed in BMS this work folder belongs to (null = a TerrainTool project).</summary>
     private readonly TerrainTool.Core.Campaign.BmsTheater? _theater;

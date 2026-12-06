@@ -220,7 +220,7 @@ public sealed class MainWindow : Window
         }
         else
         {
-            string addOn = string.IsNullOrWhiteSpace(_p.OldTheaterFolder) ? "?" : new DirectoryInfo(_p.OldTheaterFolder).Name;
+            string addOn = _p.AddOnName;
             _sub.Text = "TerrainTool project · theater conversion from the old add-on.";
             _paths.Text = $"Project    {_p.ProjectFolder}\nOld add-on {_p.OldTheaterFolder} (read only)\nOutput     {Path.Combine(_p.ProjectFolder, "Output", "Install", addOn, "Terrdata", ObjectsJob.FolderName)}";
             _build.Content = "Run Objects (from the old add-on)";

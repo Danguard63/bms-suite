@@ -139,7 +139,7 @@ public sealed class TileOverlay
         catch (Exception ex) { Notes.Add("Objectives not available: " + ex.Message); }
 
         // collegamenti: dal modello del TE dell'uscita del progetto, altrimenti dal vecchio add-on
-        string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
+        string addOn = p.AddOnName;
         var dirs = new[] { Path.Combine(p.ProjectFolder, "Output", "Install", addOn, "Campaign"), Path.Combine(p.OldTheaterFolder, "Campaign") };
         foreach (var d in dirs)
         {
