@@ -56,7 +56,7 @@ public static class ObjectChangeApplier
         Directory.CreateDirectory(campOut);
 
         // CampObjData.XML: ogni obiettivo cambiato (disposizione, nome, direzione, posizione)
-        string srcXml = Path.Combine(oldCamp, "CampObjData.XML");
+        string srcXml = p.IsInstalledTheater ? TheaterCampObj.ForProject(p, out _) ?? Path.Combine(oldCamp, "CampObjData.XML") : Path.Combine(oldCamp, "CampObjData.XML");
         if (File.Exists(srcXml))
         {
             var byId = set.Objectives.ToDictionary(o => o.Id);
@@ -248,7 +248,7 @@ public static class ObjectChangeApplier
         string addOn = new DirectoryInfo(p.OldTheaterFolder).Name;
         string ctXml = p.IsInstalledTheater ? Path.Combine(ObjectsJob.InstalledObjectsOut(p), "Falcon4_CT.xml")
                                             : Path.Combine(p.ProjectFolder, "Output", "Install", addOn, "Terrdata", ObjectsJob.FolderName, "Falcon4_CT.xml");
-        string finalXml = Path.Combine(campOut, "CampObjData.XML"), origXml = Path.Combine(oldCamp, "CampObjData.XML");
+        string finalXml = Path.Combine(campOut, "CampObjData.XML"), origXml = p.IsInstalledTheater ? TheaterCampObj.ForProject(p, out _) ?? Path.Combine(oldCamp, "CampObjData.XML") : Path.Combine(oldCamp, "CampObjData.XML");
         if (!File.Exists(ctXml) || !File.Exists(finalXml)) { notes.Add("Objective types not checked (Falcon4_CT.xml or CampObjData.XML missing in Output\\Install)"); return; }
         var ocdToCt = new Dictionary<int, int>();
         int ctCount = 0;

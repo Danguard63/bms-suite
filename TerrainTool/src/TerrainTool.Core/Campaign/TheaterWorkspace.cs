@@ -65,7 +65,7 @@ public static class TheaterWorkspace
         var res = new List<string>();
         if (!File.Exists(Path.Combine(t.ObjectDir, "Falcon4_CT.xml"))) res.Add($"Objects database not found: {Path.Combine(t.ObjectDir, "Falcon4_CT.xml")}");
         if (!Directory.Exists(Path.Combine(t.ObjectDir, "ObjectiveRelatedData"))) res.Add($"Objective layouts not found: {Path.Combine(t.ObjectDir, "ObjectiveRelatedData")}");
-        if (FindCampObjData(t.CampaignDir) == null) res.Add($"CampObjData.XML not found in {t.CampaignDir}");
+        if (FindCampObjData(t.CampaignDir) == null && TheaterCampObj.SourceFile(t.CampaignDir) == null) res.Add($"CampObjData.XML not found in {t.CampaignDir}");
         if (!t.IsNewTerrain) res.Add("Not a New Terrain theater (no NewTerrain\\Theater.txt): BMS 4.38 theaters only.");
         return res;
     }

@@ -24,7 +24,8 @@ public sealed class TheaterBaseImport
     public static TheaterBaseImport FromTheater(BmsTheater t)
     {
         var r = new TheaterBaseImport();
-        string? camp = FindFile(t.CampaignDir, "CampObjData.XML")
+        string? camp = TheaterCampObj.Resolve(t.CampaignDir, t.ObjectDir,
+                           Path.Combine(Path.GetTempPath(), "BMS Suite", "CampObjData", TheaterWorkspace.FolderName(t)), out string campNote)
             ?? throw new FileNotFoundException($"{t.Name}: CampObjData.XML not found in {t.CampaignDir}.");
         string? ct = FindFile(t.ObjectDir, "Falcon4_CT.xml");
         if (ct == null)
@@ -33,6 +34,7 @@ public sealed class TheaterBaseImport
             if (ct != null) r.Notes.Add("The theater has no Falcon4_CT.xml of its own: objective types taken from BMS (Korea).");
         }
         if (ct == null) throw new FileNotFoundException($"{t.Name}: Falcon4_CT.xml not found in {t.ObjectDir} or in BMS.");
+        if (campNote.Length > 0) r.Notes.Add(campNote + ".");
 
         // OCD → objective type (CT entries with EntityType 3)
         var ocdType = new Dictionary<int, int>();

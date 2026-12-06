@@ -24,8 +24,9 @@ public sealed partial class ObjectsJob
         if (!proj.IsInstalledTheater) throw new InvalidOperationException("Not a theater installed in BMS.");
         var notes = new List<string>();
         string src = proj.SourceObjectsDir;
-        string campFile = TheaterWorkspace.FindCampObjData(proj.SourceCampaignDir)
+        string campFile = TheaterCampObj.ForProject(proj, out string campNote)
             ?? throw new FileNotFoundException("CampObjData.XML not found in " + proj.SourceCampaignDir);
+        if (campNote.Length > 0) notes.Add(campNote);
         string dst = InstalledObjectsOut(proj);
         if (proj.IsProtectedPath(dst)) throw new InvalidOperationException("Output folder is protected: " + dst);
         if (Directory.Exists(dst)) Directory.Delete(dst, true);

@@ -485,5 +485,48 @@ if (File.Exists(tvtCam)) {
   Console.WriteLine($"{(ok ? "OK  " : "FAIL")} Korea TvT with its compiled database: {tdb.Ct.Count} CT, {units} units, unit error {doc.Units?.Error ?? "none"}, team error {doc.Teams?.Error ?? "none"}");
 } else Console.WriteLine("Korea TvT not installed: not checked");
 
+// CampObjData.XML that doesn't belong to the theater (US Southwest ships Korea's): the objectives come from its campaign files
+{
+  string bd = @"C:\Falcon BMS 4.38\Data";
+  string ktoCamp = Path.Combine(bd, "Campaign"), ktoObj = Path.Combine(bd, "TerrData", "Objects");
+  string balCamp = Path.Combine(bd, "Add-On Balkans", "Campaign"), balObj = Path.Combine(bd, "Add-On Balkans", "Terrdata", "objects");
+  if (Directory.Exists(ktoCamp) && Directory.Exists(balCamp)) {
+    void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} CampObjData: {what}"); }
+    string tmp = Path.Combine(Path.GetTempPath(), "coretest_campobj_" + Guid.NewGuid().ToString("N"));
+    try {
+      // Korea: its XML matches its campaign, it is used as it is
+      string? k = CC.TheaterCampObj.Resolve(ktoCamp, ktoObj, Path.Combine(tmp, "kto"), out string kNote);
+      E($"Korea keeps its own XML ({kNote})", k != null && Path.GetFullPath(k).Equals(Path.GetFullPath(Path.Combine(ktoCamp, "CampObjData.XML")), StringComparison.OrdinalIgnoreCase));
+      // generated from Korea's campaign it gives the same objectives as Korea's XML
+      var fromCam = CC.TheaterCampObj.FromCampaign(CC.TheaterCampObj.SourceFile(ktoCamp)!, ktoObj);
+      var ktoXml = CC.TheaterCampObj.ReadXml(Path.Combine(ktoCamp, "CampObjData.XML"));
+      int same = fromCam.Count(o => ktoXml.TryGetValue(o.CampId, out var x) && x.Ocd == o.Ocd && x.Name == o.Name
+                                     && Math.Abs(x.X - o.X) < 1 && Math.Abs(x.Y - o.Y) < 1 && Math.Abs(((x.Heading - o.Heading) % 360 + 540) % 360 - 180) < 0.01);
+      E($"Korea from Save0.cam: {same} of {fromCam.Count} same as the XML ({ktoXml.Count})", fromCam.Count > 5000 && same >= fromCam.Count * 0.99);
+      // Balkans campaign with Korea's XML: a new XML from the campaign, the same as Balkans' own
+      string fake = Path.Combine(tmp, "camp");
+      Directory.CreateDirectory(fake);
+      File.Copy(CC.TheaterCampObj.SourceFile(balCamp)!, Path.Combine(fake, Path.GetFileName(CC.TheaterCampObj.SourceFile(balCamp)!)));
+      File.Copy(Path.Combine(ktoCamp, "CampObjData.XML"), Path.Combine(fake, "CampObjData.XML"));
+      string cache = Path.Combine(tmp, "cache");
+      string? b = CC.TheaterCampObj.Resolve(fake, balObj, cache, out string bNote);
+      E($"Balkans with Korea's XML: generated ({bNote})", b != null && b.StartsWith(cache, StringComparison.OrdinalIgnoreCase) && bNote.Length > 0);
+      if (b != null) {
+        var gen = CC.TheaterCampObj.ReadXml(b);
+        var bal = CC.TheaterCampObj.ReadXml(Path.Combine(balCamp, "CampObjData.XML"));
+        int bs = gen.Values.Count(o => bal.TryGetValue(o.CampId, out var x) && x.Ocd == o.Ocd && x.Name == o.Name && Math.Abs(x.X - o.X) < 1 && Math.Abs(x.Y - o.Y) < 1);
+        E($"generated = Balkans' own XML: {bs} of {gen.Count} ({bal.Count})", gen.Count > 3000 && bs >= gen.Count * 0.99);
+      }
+      // Terrain Tool's "airbases of a theater": the Balkans bases, not Korea's
+      var balT = CC.BmsTheater.List(bd).First(t => t.Name.Contains("Balkans", StringComparison.OrdinalIgnoreCase));
+      var fakeT = new CC.BmsTheater { Name = "FakeBalkans", Tdf = balT.Tdf, DataDir = bd, CampaignDir = fake, ObjectDir = balObj, ModelsDir = balT.ModelsDir, TerrainDir = balT.TerrainDir, NewTerrainDir = balT.NewTerrainDir };
+      var realBases = CC.TheaterBaseImport.FromTheater(balT).Bases.Select(x => x.Name).OrderBy(x => x).ToList();
+      var fakeImp = CC.TheaterBaseImport.FromTheater(fakeT);
+      var fakeBases = fakeImp.Bases.Select(x => x.Name).OrderBy(x => x).ToList();
+      E($"Terrain Tool airbases: {fakeBases.Count} Balkans bases from the campaign ({string.Join(" ", fakeImp.Notes.Take(1))})", realBases.Count > 10 && realBases.SequenceEqual(fakeBases));
+    } finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+  } else Console.WriteLine("Korea or Balkans not installed: CampObjData check skipped");
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;

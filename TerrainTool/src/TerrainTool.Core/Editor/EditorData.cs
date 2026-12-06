@@ -183,8 +183,10 @@ public sealed class EditorData
         LoadFcd(Path.Combine(ObjectsDir, "Falcon4_FCD.xml"));
 
         // obiettivi: l'uscita dell'ultimo Objects, altrimenti quelli del vecchio add-on
-        string camp = installed ? Campaign.TheaterWorkspace.FindCampObjData(p.SourceCampaignDir) ?? Path.Combine(p.SourceCampaignDir, "CampObjData.XML")
+        string campNote = "";
+        string camp = installed ? Campaign.TheaterCampObj.ForProject(p, out campNote) ?? Path.Combine(p.SourceCampaignDir, "CampObjData.XML")
                                 : Path.Combine(install, "Campaign", "CampObjData.XML");
+        if (campNote.Length > 0) Warnings.Add(campNote);
         // l'uscita di Objects e' ObjectChanges.json (la CampObjData di Install la scrive il Campaign Editor con "Apply object changes"):
         // se e' piu' recente, vecchio add-on + ObjectChanges.json, cosi' i numeri delle disposizioni copiate (OCD) sono quelli di ObjectsNT
         string chPath = TerrainTool.Core.Campaign.ObjectChangeSet.PathFor(p);
