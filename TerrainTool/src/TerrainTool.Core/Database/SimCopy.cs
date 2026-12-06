@@ -42,6 +42,44 @@ public static class SimCopy
         return fa.Length == fb.Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     }
 
+    /// <summary>
+    /// The data files that sim records (SWD, RCD) of two theaters name. A record with the same values in both is not the same
+    /// when its number in MisTypes.lst / BombTypes.lst / RadTypes.lst names another file, or a file of the same name with other
+    /// contents: an add-on may fix a weapon in its .dat only (EF2000 DELTA's Brimstone I: AGM-114K.dat with the Maverick video,
+    /// Display 1; BMS's has none, and the WPN page crashed drawing it).
+    /// </summary>
+    internal sealed class DataFiles
+    {
+        private readonly string _src, _dst;
+        private readonly bool _sameSim;
+        private readonly Dictionary<string, (List<string> Src, List<string> Dst)> _lists = new(StringComparer.OrdinalIgnoreCase);
+
+        public DataFiles(BmsTheater src, BmsTheater dst)
+        {
+            _src = TheaterSim.SimDir(src);
+            _dst = TheaterSim.HasOwnSim(dst) ? TheaterSim.SimDir(dst) : Path.Combine(dst.DataDir, "Sim");
+            _sameSim = string.Equals(Path.GetFullPath(_src).TrimEnd('\\', '/'), Path.GetFullPath(_dst).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>False only when the two records name different data files (by name or by contents).</summary>
+        public bool Same(string table, IEnumerable<(string Field, string Value)> src, IEnumerable<(string Field, string Value)> dst)
+        {
+            if (_sameSim) return true;
+            int Int(IEnumerable<(string Field, string Value)> f, string fld) => f.FirstOrDefault(x => x.Field == fld).Value is { } v && int.TryParse(v.Trim(), NumberStyles.Integer, Ci, out int r) ? r : -1;
+            string? folder = table switch { "SWD" => WeaponList(Int(src, "WpnClass")), "RCD" => "Radar", _ => null };
+            string field = table == "SWD" ? "WpnDatIdx" : "RadarDatIdx";
+            if (folder == null) return true;
+            string list = folder switch { "Misdata" => "MisTypes.lst", "Bombdata" => "BombTypes.lst", _ => "RadTypes.lst" };
+            if (!_lists.TryGetValue(folder, out var l))
+                _lists[folder] = l = (ReadList(FindCI(Path.Combine(_src, folder), list)), ReadList(FindCI(Path.Combine(_dst, folder), list)));
+            int si = Int(src, field), di = Int(dst, field);
+            if (si < 0 || di < 0 || si >= l.Src.Count || di >= l.Dst.Count) return true;   // nothing to compare
+            if (!l.Src[si].Equals(l.Dst[di], StringComparison.OrdinalIgnoreCase)) return false;
+            string? a = FindCI(Path.Combine(_src, folder), l.Src[si] + ".dat"), b = FindCI(Path.Combine(_dst, folder), l.Dst[di] + ".dat");
+            return a == null || b == null || SameFile(a, b);
+        }
+    }
+
     /// <summary>Weapon class (SWD WpnClass) → its data list: bombs and guided bombs in Bombdata, missiles, rockets, SAMs in Misdata.</summary>
     private static string? WeaponList(int cls) => cls switch { 2 or 9 => "Bombdata", 0 or 1 or 6 or 7 or 8 => "Misdata", _ => null };
 

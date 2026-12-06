@@ -199,6 +199,27 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     Expect("Brimstone II: its SWD record is copied", int.TryParse(mover, out int swd) && Field(wp, "SWD", swd, "WpnName") == "BRMSII");
     Expect("Brimstone II: Misdata\\Brimstone2.dat is copied and listed in MisTypes.lst",
       wp.Files.Keys.Any(k => k.EndsWith(@"Misdata\Brimstone2.dat", StringComparison.OrdinalIgnoreCase)) && FileText(wp, @"Misdata\MisTypes.lst").Contains("Brimstone2"));
+    // Brimstone I (vrfgipjp, post 467742: crash on the WPN page): SWD 148 'BRMSTN' is the same record in both theaters, but its
+    // WpnDatIdx names AGM-114K.dat, which EF2000 DELTA changed (Display 1: the Maverick video the WPN page draws) and Balkans has
+    // as in BMS (Display 0). The copied weapon needs the source's file; Balkans' own AGM-114K.dat (its Hellfire) stays as it is.
+    foreach (bool replace in new[] { false, true })
+    {
+      var res = replace ? new Dictionary<string, TerrainTool.Core.Database.Interchange.ConflictChoice> { [TerrainTool.Core.Database.Interchange.ConflictKey("WCD", "Brimstone I")] = TerrainTool.Core.Database.Interchange.ConflictChoice.Replace } : null;
+      var b1 = TerrainTool.Core.Database.Interchange.MakeEntities(es, balkans, bmsData, new List<int> { 2277 }, resolve: res, copySim: true);
+      string mode = replace ? "Replace" : "Add as new";
+      int b1ct = b1.CtMap.GetValueOrDefault(2277, -1);
+      string m1 = Field(b1, "CT", b1ct, "MoverDefinitionData") ?? "";
+      int.TryParse(m1, out int s1);
+      string dat = Field(b1, "SWD", s1, "WpnDatIdx") ?? "";
+      var mis = FileText(b1, @"Misdata\MisTypes.lst").Split('\n').Select(l => l.Trim()).ToList();
+      string datName = int.TryParse(dat, out int di) && di + 1 < mis.Count ? mis[di + 1] : "?";   // first line: the count
+      string? copied = b1.Files.FirstOrDefault(kv => kv.Key.EndsWith(@"Misdata\" + datName + ".dat", StringComparison.OrdinalIgnoreCase)).Value.Src;
+      Expect($"Brimstone I ({mode}): a new SWD for the source's AGM-114K.dat (SWD {m1}, data '{datName}')",
+        m1 != "148" && Field(b1, "SWD", s1, "WpnName") == "BRMSTN" && datName != "AGM-114K" && copied != null
+        && File.ReadAllText(copied) == File.ReadAllText(Path.Combine(efData, @"Add-On EF2000 DELTA\Sim\Misdata\AGM-114K.dat")));
+      Expect($"Brimstone I ({mode}): Balkans' own AGM-114K.dat is not written",
+        !b1.Files.Keys.Any(k => k.EndsWith(@"Misdata\AGM-114K.dat", StringComparison.OrdinalIgnoreCase)));
+    }
     // EF2000 AS: EF2000AS.txtpb names rack groups ef2k-*; Balkans lacks ef2k-IWP/CWP/CFP/FSUL/FSUR and has its own different ef2k-OWP/ITSPL
     var ap = TerrainTool.Core.Database.Interchange.MakeEntities(es, balkans, bmsData, new List<int> { 6018 }, copySim: true);
     string racks = FileText(ap, @"\bmsrack.dat"), fm = FileText(ap, @"\EF2000AS.txtpb");

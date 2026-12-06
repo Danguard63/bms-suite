@@ -113,7 +113,8 @@ public static partial class Interchange
         if (DbInstaller.IsShared(dataDir, dst.ObjectDir)) { p.Problems.Add("The destination uses BMS's shared Terrdata\\objects (Korea): it is never written."); return p; }
         if (CompiledOnlyBlock(p, src, dst)) return p;
         NumberingCheck(p, dst);
-        var x = new EntityCopy(p, BmsDatabase.Load(src.ObjectDir), BmsDatabase.Load(dst.ObjectDir)) { PreferDestination = preferDestination, AirframeMap = airframeMap, AcdAirframe = acdAirframe, Resolve = resolve };
+        var x = new EntityCopy(p, BmsDatabase.Load(src.ObjectDir), BmsDatabase.Load(dst.ObjectDir)) { PreferDestination = preferDestination, AirframeMap = airframeMap, AcdAirframe = acdAirframe, Resolve = resolve,
+                                SimFiles = copySim && !preferDestination ? new SimCopy.DataFiles(src, dst) : null };
         foreach (int ct in cts) x.Selected.Add(ct);
         foreach (int ct in cts)
         {
@@ -166,6 +167,8 @@ public static partial class Interchange
         public IReadOnlyDictionary<int, int>? AcdAirframe;
         /// <summary>What to do with a record the destination has with the same name but other values (table|name → choice).</summary>
         public IReadOnlyDictionary<string, ConflictChoice>? Resolve;
+        /// <summary>With "copy the Sim files": compares the data files sim records name (see MapLeaf).</summary>
+        internal SimCopy.DataFiles? SimFiles;
 
         private ConflictChoice Choice(string table, string name) =>
             Resolve != null && Resolve.TryGetValue(ConflictKey(table, name), out var c) ? c : ConflictChoice.AddNew;
@@ -278,7 +281,9 @@ public static partial class Interchange
             if (_map.TryGetValue((table, idx), out int m)) return m;
             var sr = S.Get(table, idx);
             if (sr == null) { if (D.Get(table, idx) == null) P.Problems.Add($"{table} {idx}: not in the source nor in the destination"); return idx; }
-            int n = Place(table, sr, sr.Fields.ToList());
+            // with the Sim files: a sim record is the destination's only if it also names the same data file
+            Func<DbRecord, bool>? sameFile = SimFiles != null && table is "SWD" or "RCD" ? r => SimFiles.Same(table, sr.Fields, r.Fields) : null;
+            int n = Place(table, sr, sr.Fields.ToList(), sameFile);
             if (table == "SWD" && n != idx && !(D.Get("SWD", n) is { } same && Same(same.Fields, sr.Fields))) NewSwd[idx] = n;
             return n;
         }
