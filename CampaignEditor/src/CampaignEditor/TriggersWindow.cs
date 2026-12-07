@@ -105,7 +105,7 @@ public sealed class TriggersWindow : Window
             });
         }
         int e = list.Count(i => i.Level == IssueLevel.Error), w = list.Count(i => i.Level == IssueLevel.Warning), n = list.Count - e - w;
-        _status.Text = $"{f}: {e} errors (BMS stops or crashes), {w} warnings (lines that are ignored, or tests always true / false), {n} notes." +
+        _status.Text = $"{f}: {e} errors (BMS can stop or crash), {w} warnings (lines that are ignored, or tests always true / false), {n} notes." +
                        (ctx != null ? $" Objectives, units and teams checked against {Path.GetFileName(_doc!.Path)}." : " Open a campaign file to check objectives, units and teams too.");
     }
 

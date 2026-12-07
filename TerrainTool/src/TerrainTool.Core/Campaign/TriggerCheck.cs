@@ -26,7 +26,7 @@ public sealed class TriContext
 
 /// <summary>
 /// Checks a campaign trigger file (.tri): the init section up to #ENDINIT, then the script up to #ENDSCRIPT, with the rules
-/// BMS 4.38 follows (tested on the campaign files of the 4.38 theaters). Errors are what stops or crashes BMS; warnings are
+/// BMS 4.38 follows (tested on the campaign files of the 4.38 theaters). Errors are what can stop or crash BMS; warnings are
 /// lines that don't do what they seem to (ignored, always true / false); info are notes.
 /// </summary>
 public static class TriggerCheck
@@ -94,7 +94,7 @@ public static class TriggerCheck
         void Add(IssueLevel l, int line, string msg) => res.Add(new TriIssue(l, line, msg));
         var raw = text.Replace("\r\n", "\n").Split('\n');
 
-        // #TOTAL_EVENTS (ReadNumberOfEvents): any line containing it with exactly 2 tokens and a value below 32768
+        // #TOTAL_EVENTS: any line containing it with exactly 2 tokens and a value below 32768
         int total = -1, totalLine = 0;
         for (int i = 0; i < raw.Length && total < 0; i++)
         {
@@ -106,13 +106,13 @@ public static class TriggerCheck
         else if (totalLine > 500) Add(IssueLevel.Error, totalLine, "#TOTAL_EVENTS must be within the first 500 lines, BMS stops looking after that.");
         int tot = Math.Max(total, 0);
 
-        // runtime start: first line whose first token is #ENDINIT; init readers need the exact line "#ENDINIT"
+        // the script starts after the first line whose first word is #ENDINIT; the start section needs the exact line "#ENDINIT"
         int initEnd = Array.FindIndex(raw, l => Tokens(l) is { Count: > 0 } t && t[0] == "#ENDINIT");
         int exactInit = Array.FindIndex(raw, l => l.TrimEnd('\r') == "#ENDINIT");
-        if (initEnd < 0) Add(IssueLevel.Error, 0, "No #ENDINIT line: none of the script runs, and the init readers loop to the end of the file.");
-        else if (exactInit < 0) Add(IssueLevel.Error, initEnd + 1, "#ENDINIT must be alone on its line, at the start, without spaces or a comment: otherwise the init reader runs past the end of the file.");
+        if (initEnd < 0) Add(IssueLevel.Error, 0, "No #ENDINIT line: none of the script runs, and BMS can hang or crash when the campaign starts.");
+        else if (exactInit < 0) Add(IssueLevel.Error, initEnd + 1, "#ENDINIT must be alone on its line, at the start, without spaces or a comment: otherwise BMS can hang or crash when the campaign starts.");
 
-        // init section (old C reader: column 0, a space before the number)
+        // start section: lines at column 0, a space before the number
         int initLast = initEnd < 0 ? raw.Length : initEnd;
         for (int i = 0; i < initLast; i++)
         {
@@ -121,9 +121,9 @@ public static class TriggerCheck
             string? kw = new[] { "#SET_EVENT", "#RESET_EVENT", "#CLEAR_EVENT" }.FirstOrDefault(k => tr.StartsWith(k, StringComparison.Ordinal));
             if (kw != null)
             {
-                if (tr.Length != l.Length) { Add(IssueLevel.Warning, i + 1, $"{kw} is not at the start of the line (column 0): the init reader doesn't apply it."); continue; }
+                if (tr.Length != l.Length) { Add(IssueLevel.Warning, i + 1, $"{kw} is not at the start of the line (column 0): BMS doesn't apply it (lines before #ENDINIT must not be indented)."); continue; }
                 int sp = l.IndexOf(' ');
-                if (sp < 0) { Add(IssueLevel.Error, i + 1, $"{kw}: the number must follow a space, not a tab (BMS crashes reading it)."); continue; }
+                if (sp < 0) { Add(IssueLevel.Error, i + 1, $"{kw}: the number must follow a space, not a tab (BMS can crash reading it)."); continue; }
                 string after = l[(sp + 1)..].TrimStart();
                 if (!Num.IsMatch(after)) { Add(IssueLevel.Warning, i + 1, $"{kw}: no number after it, it is read as event 0."); continue; }
                 int e = Lead(after);
@@ -140,9 +140,9 @@ public static class TriggerCheck
                 Add(IssueLevel.Warning, i + 1, $"{t[0]} takes one number: this line is ignored.");
         }
 
-        // #ENDSCRIPT: the runtime reader loops on end of file without it
+        // #ENDSCRIPT is required
         int endScript = Array.FindIndex(raw, l => Tokens(l).Count > 0 && l.Contains("#ENDSCRIPT"));
-        if (endScript < 0) Add(IssueLevel.Error, 0, "No #ENDSCRIPT line: the runtime reader loops at the end of the file and BMS stops.");
+        if (endScript < 0) Add(IssueLevel.Error, 0, "No #ENDSCRIPT line: BMS can hang or crash when it loads the campaign.");
         if (initEnd < 0) return res;
 
         // runtime script
@@ -168,7 +168,7 @@ public static class TriggerCheck
                 open.Push((k, ln));
                 if (open.Count > MaxDepth && !deepReported)
                 {
-                    Add(IssueLevel.Error, ln, $"More than {MaxDepth} nested #IF: BMS stops the whole check here, the lines after it never run.");
+                    Add(IssueLevel.Error, ln, $"More than {MaxDepth} nested #IF: BMS stops the script here, the lines after it never run.");
                     deepReported = true;
                 }
                 CheckCondition(t, ln, tot, total >= 0, ctx, open, Add);
@@ -237,10 +237,10 @@ public static class TriggerCheck
                     if (Num.IsMatch(v)) { if (Lead(v) is < 0 or > 5) { add(IssueLevel.Warning, ln, $"{k}: relation {v} is out of range (0-5): ignored."); ok = false; } continue; }
                     string? fix = Relations.FirstOrDefault(r => r.Equals(v, StringComparison.OrdinalIgnoreCase));
                     add(IssueLevel.Error, ln, $"{k}: '{v}' is not a relation BMS knows" + (fix != null ? $" (it is case sensitive: write {fix})" : "") +
-                        "; BMS reads it as a number and crashes. Use NoRelations, Allied, Friendly, Neutral, Hostile, War or 0-5.");
+                        "; BMS can crash reading it. Use NoRelations, Allied, Friendly, Neutral, Hostile, War or 0-5.");
                     ok = false; continue;
             }
-            if (!Num.IsMatch(v)) { add(IssueLevel.Error, ln, $"{k}: '{v}' is not a number; BMS crashes reading it."); ok = false; continue; }
+            if (!Num.IsMatch(v)) { add(IssueLevel.Error, ln, $"{k}: '{v}' is not a number; BMS can crash reading it."); ok = false; continue; }
             int n = Lead(v);
             switch (kind)
             {
