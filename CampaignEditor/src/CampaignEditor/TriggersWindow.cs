@@ -19,7 +19,7 @@ public sealed class TriggersWindow : Window
     private readonly ListView _issues = new() { Height = 260 };
     private readonly TextBox _text = new()
     {
-        IsReadOnly = true, FontFamily = new FontFamily("Consolas"), FontSize = 12, AcceptsReturn = true,
+        IsReadOnly = true, IsInactiveSelectionHighlightEnabled = true, FontFamily = new FontFamily("Consolas"), FontSize = 12, AcceptsReturn = true,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
     private readonly TextBlock _status = new() { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray };
@@ -95,7 +95,7 @@ public sealed class TriggersWindow : Window
         _text.Text = sb.ToString();
         var ctx = _doc != null && _doc.Objectives.Count > 0 ? TriContext.From(_doc) : null;
         var list = TriggerCheck.Check(txt, ctx);
-        foreach (var i in list)
+        foreach (var i in list.OrderBy(i => i.Level).ThenBy(i => i.Line))   // errors and warnings first, the notes after
         {
             var row = new Row { Level = i.Level.ToString(), Line = i.Line > 0 ? i.Line.ToString() : "", LineNo = i.Line, Message = i.Message };
             _issues.Items.Add(new ListViewItem
@@ -116,7 +116,8 @@ public sealed class TriggersWindow : Window
         int len = line - 1 < _lines.Length ? 6 + _lines[line - 1].Length : 0;
         _text.Focus();
         _text.Select(start, len);
-        _text.ScrollToLine(Math.Max(0, line - 3));
+        _text.ScrollToLine(Math.Max(0, _lines.Length - 1));   // to the end first, so that scrolling back up puts the line near the top
+        _text.ScrollToLine(Math.Max(0, line - 4));
         _issues.Focus();
     }
 
