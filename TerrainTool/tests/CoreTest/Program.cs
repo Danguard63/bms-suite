@@ -544,5 +544,55 @@ if (File.Exists(tvtCam)) {
   }
 }
 
+// campaign trigger files (.tri): the rules BMS 4.38 follows
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} triggers: {what}"); }
+  List<CC.TriIssue> Chk(string body, string init = "#TOTAL_EVENTS 5\n", CC.TriContext? ctx = null, bool end = true) =>
+    CC.TriggerCheck.Check(init + "#ENDINIT\n" + body + (end ? "#ENDSCRIPT\n" : ""), ctx);
+  bool Has(List<CC.TriIssue> l, CC.IssueLevel lv, int line, string word) =>
+    l.Any(i => i.Level == lv && i.Line == line && i.Message.Contains(word, StringComparison.OrdinalIgnoreCase));
+  string Dump(List<CC.TriIssue> l) => string.Join(" | ", l.Select(i => $"{i.Level} {i.Line}: {i.Message}"));
+
+  var ok = Chk("#IF_NOT_EVENT_PLAYED 1\n\t#IF_CONTROLLED 2 OR 10 11\n\t\t#SET_PAK_PRIORITY 2 10 100\n\t\t#DO_EVENT 1\n\t#ENDIF\n#ENDIF\n");
+  E($"clean script has no errors or warnings ({Dump(ok)})", ok.All(i => i.Level == CC.IssueLevel.Info));
+  var l1 = Chk("#DO_EVENT 5\n#DO_EVENT 0\n");
+  E($"#DO_EVENT >= TOTAL / 0 ignored ({Dump(l1)})", Has(l1, CC.IssueLevel.Warning, 3, "ignored") && Has(l1, CC.IssueLevel.Warning, 4, "ignored"));
+  var l2 = Chk("#IF_NOT_EVENT_PLAYED 9\n#ENDIF\n#IF_EVENT_PLAYED 9\n#ENDIF\n");
+  E($"event out of range: NOT always true, PLAYED always false ({Dump(l2)})", Has(l2, CC.IssueLevel.Warning, 3, "always true") && Has(l2, CC.IssueLevel.Warning, 5, "always false"));
+  var l3 = Chk("#IF_CAMPAIGN_DAY >= 4 days\n#ENDIF\n#IF_SUPPLY 2 > 50\n#ENDIF\n#IF_CONTROLLED 2 ANY 10\n#ENDIF\n#IF_SOMETHING 1\n#ENDIF\n");
+  E($"wrong count / bad AND-OR / unknown #IF = always true, bad operator = always false ({Dump(l3)})",
+    Has(l3, CC.IssueLevel.Warning, 3, "always true") && Has(l3, CC.IssueLevel.Warning, 5, "always false")
+    && Has(l3, CC.IssueLevel.Warning, 7, "always true") && Has(l3, CC.IssueLevel.Warning, 9, "always true"));
+  var l4 = Chk("#CHANGE_RELATIONS 2 6 war\n#SET_PAK_PRIORITY 2 abc 100\n");
+  E($"lowercase relation and text for a number crash ({Dump(l4)})", Has(l4, CC.IssueLevel.Error, 3, "War") && Has(l4, CC.IssueLevel.Error, 4, "number"));
+  var l5 = Chk("#DO_EVENT 1\n", end: false);
+  E($"missing #ENDSCRIPT ({Dump(l5)})", l5.Any(i => i.Level == CC.IssueLevel.Error && i.Message.Contains("#ENDSCRIPT")));
+  var l6 = CC.TriggerCheck.Check("#TOTAL_EVENTS 5\n  #SET_EVENT 2\n#SET_EVENT\t3\n#SET_EVENT 7\n#ENDINIT \n#ENDSCRIPT\n");
+  E($"init: indented / tab / out of range / #ENDINIT not alone ({Dump(l6)})",
+    Has(l6, CC.IssueLevel.Warning, 2, "column") && Has(l6, CC.IssueLevel.Error, 3, "tab") && Has(l6, CC.IssueLevel.Error, 4, "#TOTAL_EVENTS")
+    && l6.Any(i => i.Level == CC.IssueLevel.Error && i.Message.Contains("#ENDINIT")));
+  var l7 = Chk("#IF_EVENT_PLAYED 1\n#ENDIF//x\n#ENDIF\n#DO MONOLOG hi\n#SET_TEMPO 150\n");
+  E($"keyword glued to a comment / unknown token / no effect ({Dump(l7)})",
+    Has(l7, CC.IssueLevel.Warning, 4, "comment") && Has(l7, CC.IssueLevel.Warning, 6, "unrecognized") && Has(l7, CC.IssueLevel.Info, 7, "no effect"));
+  var ctx = new CC.TriContext { Objectives = new HashSet<int> { 10, 11 }, Teams = new HashSet<int> { 1, 2 }, Units = new HashSet<int> { 500 } };
+  var l8 = Chk("#IF_CONTROLLED 2 AND 10 99\n#ENDIF\n#CHANGE_RELATIONS 2 6 War\n#ACTIVATE_UNITS 500 501\n", ctx: ctx);
+  E($"unknown objective / team / unit ({Dump(l8)})", Has(l8, CC.IssueLevel.Warning, 3, "99") && Has(l8, CC.IssueLevel.Warning, 5, "team 6") && Has(l8, CC.IssueLevel.Warning, 6, "501"));
+  var l9 = Chk("#IF_RANDOM_CHANCE 10\n#ENDIF\n#IF_NOT_EVENT_PLAYED 2\n#IF_RANDOM_CHANCE 10\n#DO_EVENT 2\n#ENDIF\n#ENDIF\n");
+  E($"unguarded random chance ({Dump(l9)})", Has(l9, CC.IssueLevel.Info, 3, "every 5") && !l9.Any(i => i.Line == 6));
+  var deep = string.Concat(Enumerable.Repeat("#IF_EVENT_PLAYED 1\n", 10)) + "#DO_EVENT 1\n" + string.Concat(Enumerable.Repeat("#ENDIF\n", 10));
+  var l10 = Chk(deep);
+  E($"nesting deeper than 9 ({Dump(l10)})", l10.Any(i => i.Level == CC.IssueLevel.Error && i.Message.Contains("9")));
+  var l11 = Chk("#IF_EVENT_PLAYED 1\n");
+  E($"#IF without #ENDIF ({Dump(l11)})", l11.Any(i => i.Level == CC.IssueLevel.Warning && i.Message.Contains("#ENDIF")));
+
+  string balSave0 = @"C:\Falcon BMS 4.38\Data\Add-On Balkans\Campaign\save0.tri", ktoSave0 = @"C:\Falcon BMS 4.38\Data\Campaign\Save0.tri";
+  if (File.Exists(balSave0) && File.Exists(ktoSave0)) {
+    var bal = CC.TriggerCheck.Check(File.ReadAllText(balSave0));
+    E($"Balkans save0: event 28 with #TOTAL_EVENTS 28 found ({Dump(bal.Where(i => i.Line == 507 || i.Line == 511).ToList())})", bal.Any(i => i.Line == 507 && i.Level == CC.IssueLevel.Warning) && bal.Any(i => i.Line == 511 && i.Level == CC.IssueLevel.Warning));
+    var kto = CC.TriggerCheck.Check(File.ReadAllText(ktoSave0));
+    E($"Korea Save0: no errors ({Dump(kto.Where(i => i.Level == CC.IssueLevel.Error).ToList())})", kto.All(i => i.Level != CC.IssueLevel.Error));
+  }
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;
