@@ -620,5 +620,25 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("BMS not installed: weather map not checked");
 }
 
+// TE weather settings (.twx): model and per-type values
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather settings: {what}"); }
+  string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+  if (File.Exists(Path.Combine(kc, "building.twx")) && File.Exists(Path.Combine(kc, "suwon.twx"))) {
+    var wsB = CC.WeatherSettings.Read(Path.Combine(kc, "building.twx"));
+    E($"building.twx: Deterministic, flag 0, 21/15/13/11 C, 1020/1013/1005/994 hPa ({wsB.Model} {wsB.MapFlag} {string.Join("/", wsB.TypeTemperature)} {string.Join("/", wsB.TypePressure)})",
+      wsB.Model == 2 && wsB.MapFlag == 0 && wsB.TypeTemperature.SequenceEqual(new[] { 21, 15, 13, 11 }) && wsB.TypePressure.SequenceEqual(new[] { 1020, 1013, 1005, 994 }));
+    var wsW = CC.WeatherSettings.Read(Path.Combine(kc, "suwon.twx"));
+    E($"suwon.twx: Map Model, flag 1 ({wsW.Model} {wsW.MapFlag})", wsW.Model == 3 && wsW.MapFlag == 1);
+    var wsM = wsB.WithMapModel(1);
+    var changed = Enumerable.Range(0, wsB.Raw.Length).Where(i => wsB.Raw[i] != wsM.Raw[i]).ToList();
+    E($"switching to Map Model changes only the model and the flag (bytes {string.Join(",", changed.Select(i => "0x" + i.ToString("X")))})",
+      wsM.Model == 3 && wsM.MapFlag == 1 && changed.All(i => (i >= 0xD4 && i < 0xD8) || (i >= 0xF8 && i < 0xFC)) && changed.Count > 0 && wsB.Model == 2);
+    E($"model names ({CC.WeatherSettings.ModelName(3)}, {CC.WeatherSettings.ModelName(2)})", CC.WeatherSettings.ModelName(3) == "Map Model" && CC.WeatherSettings.ModelName(2) == "Deterministic");
+    bool threw = false; try { CC.WeatherSettings.Read(Path.Combine(kc, "building.fmap")); } catch (InvalidDataException) { threw = true; }
+    E("a file that is not a .twx is refused", threw);
+  } else Console.WriteLine("building/suwon TE not found: weather settings not checked");
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;
