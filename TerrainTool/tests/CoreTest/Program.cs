@@ -640,5 +640,53 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("building/suwon TE not found: weather settings not checked");
 }
 
+// TE weather editing: fill, paint, smooth (Korea base maps + building.twx)
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather edit: {what}"); }
+  string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+  if (File.Exists(Path.Combine(kc, "building.fmap")) && File.Exists(Path.Combine(kc, "Sunny.fmap"))) {
+    var weTwx = CC.WeatherSettings.Read(Path.Combine(kc, "building.twx"));
+    var weOrig = CC.WeatherMap.Read(Path.Combine(kc, "building.fmap"));
+    var weBase = CC.WeatherBase.Load(kc, weTwx, 8, 59, 59);
+    E("all four Korea base maps found", weBase.Has(1) && weBase.Has(2) && weBase.Has(3) && weBase.Has(4));
+    var weFill = weOrig.Clone(); weFill.Fill(1, weBase);
+    var sun = CC.WeatherMap.Read(Path.Combine(kc, "Sunny.fmap")).ToVersion(8);
+    bool windSame = Enumerable.Range(3, 20).All(f => weFill.Planes[f].AsSpan().SequenceEqual(weOrig.Planes[f]));
+    bool cloudsSun = Enumerable.Range(23, 7).All(f => weFill.Planes[f].AsSpan().SequenceEqual(sun.Planes[f]));
+    var weTc = weFill.TypeCounts();
+    E($"Fill Sunny: all Sunny at the TE's 1020 hPa / 21 C, wind kept, clouds from Sunny.fmap ({weFill.Pressure(5, 5)} {weFill.Temperature(5, 5)} wind {windSame} clouds {cloudsSun})",
+      weTc.Count == 1 && weTc[1] == 3481 && weFill.Pressure(5, 5) == 1020f && weFill.Temperature(5, 5) == 21f && windSame && cloudsSun);
+    var wePaint = weOrig.Clone();
+    var stroke = wePaint.Paint(10, 10, 3, 4, weBase);
+    E($"Paint size 3 Inclement changes 9 cells ({stroke.Count})", stroke.Count == 9 && stroke.All(c => wePaint.Type(c.X, c.Y) == 4) && wePaint.TypeCounts()[4] == 9);
+    wePaint.Smooth(stroke);
+    float p2 = wePaint.Pressure(13, 10), p5 = wePaint.Pressure(16, 10);
+    E($"Smooth: 2 cells from the patch in between 994 and 1013, 5 cells away untouched ({p2}, {p5})", p2 > 994f && p2 < 1013f && p5 == 1013f);
+    E("Smooth keeps every type as painted", wePaint.TypeCounts()[4] == 9 && wePaint.TypeCounts()[2] == 3481 - 9);
+    var weWind = weOrig.Clone();
+    var border = new List<(int X, int Y)>();
+    for (int y = 0; y < 59; y++) for (int x = 0; x < 59; x++) {
+      weWind.SetFloat(CC.WeatherMap.FWindDir, x, y, x < 30 ? 350f : 10f); weWind.SetFloat(CC.WeatherMap.FWindSpeed, x, y, 20f);
+      if (x == 29 || x == 30) border.Add((x, y));
+    }
+    weWind.Smooth(border);
+    double maxOff = 0;
+    for (int y = 0; y < 59; y++) for (int x = 26; x <= 33; x++) { double d = weWind.WindDir(0, x, y) % 360; maxOff = Math.Max(maxOff, Math.Min(d, 360 - d)); }
+    E($"Smooth averages 350 and 10 degrees around north, not south (largest distance from 0: {maxOff:0.0})", maxOff <= 10.01);
+    var weCorner = weOrig.Clone();
+    var cs = weCorner.Paint(0, 0, 5, 4, weBase); weCorner.Smooth(cs);
+    var cs2 = weCorner.Paint(58, 58, 5, 1, weBase); weCorner.Smooth(cs2);
+    bool noNan = weCorner.Planes.Skip(1).All(pl => pl.All(u => float.IsFinite(BitConverter.UInt32BitsToSingle(u))));
+    E($"Paint and smooth at the corners: clipped ({cs.Count}, {cs2.Count} cells), no NaN ({noNan})", cs.Count == 9 && cs2.Count == 9 && noNan);
+    string tmpBase = Path.Combine(Path.GetTempPath(), "bmssuite-wxbase-test");
+    Directory.CreateDirectory(tmpBase); File.Copy(Path.Combine(kc, "Sunny.fmap"), Path.Combine(tmpBase, "Sunny.fmap"), true);
+    var onlySun = CC.WeatherBase.Load(tmpBase, null, 8, 59, 59);
+    E("a folder with only Sunny.fmap: Sunny available, Fair not", onlySun.Has(1) && !onlySun.Has(2));
+    Directory.Delete(tmpBase, true);
+    var weNew = CC.WeatherMap.NewFrom(weBase, 2);
+    E($"a new map: v8 59x59, all Fair at the TE's 1013 hPa ({weNew.Version} {weNew.Width}x{weNew.Height} {weNew.Pressure(0, 0)})", weNew.Version == 8 && weNew.Width == 59 && weNew.TypeCounts()[2] == 3481 && weNew.Pressure(0, 0) == 1013f);
+  } else Console.WriteLine("building TE not found: weather edit not checked");
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;

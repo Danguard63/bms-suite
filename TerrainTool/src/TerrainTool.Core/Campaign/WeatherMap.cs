@@ -128,4 +128,123 @@ public sealed class WeatherMap
         string want = TypeNames[type] + ".fmap";
         return Directory.EnumerateFiles(campaignDir, "*.fmap").FirstOrDefault(f => string.Equals(Path.GetFileName(f), want, StringComparison.OrdinalIgnoreCase));
     }
+
+    // ---------------------------------------------------------------- editing
+
+    /// <summary>
+    /// Gives cell (x, y) weather type <paramref name="type"/>: the TE's pressure and temperature for that type (the base map's
+    /// when there is no .twx), cloud and visibility values from the base map of the type at that cell; the wind stays.
+    /// </summary>
+    public void SetCell(int x, int y, int type, WeatherBase b)
+    {
+        var src = b.Map(type) ?? throw new InvalidOperationException($"no {TypeNames[type]} base map");
+        int c = Index(x, y), sc = src.Index(x, y);
+        Planes[0][c] = (uint)type;
+        Planes[FPressure][c] = b.Pressure(type) is float p ? BitConverter.SingleToUInt32Bits(p) : src.Planes[FPressure][sc];
+        Planes[FTemperature][c] = b.Temperature(type) is float t ? BitConverter.SingleToUInt32Bits(t) : src.Planes[FTemperature][sc];
+        for (int f = FCloudsFirst; f < FieldCount; f++) Planes[f][c] = src.Planes[f][sc];
+    }
+
+    public void Fill(int type, WeatherBase b)
+    {
+        for (int y = 0; y < Height; y++) for (int x = 0; x < Width; x++) SetCell(x, y, type, b);
+    }
+
+    /// <summary>A square brush of size 1, 3 or 5 centred on (cx, cy), clipped to the grid. Returns the cells it changed.</summary>
+    public IReadOnlyList<(int X, int Y)> Paint(int cx, int cy, int size, int type, WeatherBase b)
+    {
+        int r = Math.Max(0, (size - 1) / 2);
+        var res = new List<(int X, int Y)>();
+        for (int y = cy - r; y <= cy + r; y++)
+            for (int x = cx - r; x <= cx + r; x++)
+                if (Inside(x, y)) { SetCell(x, y, type, b); res.Add((x, y)); }
+        return res;
+    }
+
+    /// <summary>
+    /// Softens the steps around changed cells: every cell within <paramref name="band"/> of one gets pressure, temperature
+    /// and wind (as vectors, level by level) averaged over its neighbourhood, nearer cells weighing more. Types and cloud
+    /// values are left as they are.
+    /// </summary>
+    public void Smooth(IEnumerable<(int X, int Y)> changed, int band = 3)
+    {
+        var mark = new bool[Cells];
+        foreach (var (cx, cy) in changed)
+            for (int y = cy - band; y <= cy + band; y++)
+                for (int x = cx - band; x <= cx + band; x++)
+                    if (Inside(x, y)) mark[Index(x, y)] = true;
+        var snap = Planes.Select(p => (uint[])p.Clone()).ToArray();
+        float F(int f, int i) => BitConverter.UInt32BitsToSingle(snap[f][i]);
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                int c = Index(x, y);
+                if (!mark[c]) continue;
+                double wsum = 0, pr = 0, te = 0;
+                var u = new double[WindLevels]; var v = new double[WindLevels];
+                for (int ny = y - band; ny <= y + band; ny++)
+                    for (int nx = x - band; nx <= x + band; nx++)
+                    {
+                        if (!Inside(nx, ny)) continue;
+                        int n = Index(nx, ny);
+                        double w = band + 1 - Math.Max(Math.Abs(nx - x), Math.Abs(ny - y));
+                        wsum += w; pr += w * F(FPressure, n); te += w * F(FTemperature, n);
+                        for (int l = 0; l < WindLevels; l++)
+                        {
+                            double sp = F(FWindSpeed + l, n), dir = F(FWindDir + l, n) * Math.PI / 180;
+                            u[l] += w * sp * Math.Sin(dir); v[l] += w * sp * Math.Cos(dir);
+                        }
+                    }
+                Planes[FPressure][c] = BitConverter.SingleToUInt32Bits((float)(pr / wsum));
+                Planes[FTemperature][c] = BitConverter.SingleToUInt32Bits((float)(te / wsum));
+                for (int l = 0; l < WindLevels; l++)
+                {
+                    double uu = u[l] / wsum, vv = v[l] / wsum, sp = Math.Sqrt(uu * uu + vv * vv);
+                    // all calm: keep the cell's own direction
+                    double dir = sp < 1e-6 ? F(FWindDir + l, c) : (Math.Atan2(uu, vv) * 180 / Math.PI + 360) % 360;
+                    Planes[FWindSpeed + l][c] = BitConverter.SingleToUInt32Bits((float)sp);
+                    Planes[FWindDir + l][c] = BitConverter.SingleToUInt32Bits((float)dir);
+                }
+            }
+    }
+
+    /// <summary>A whole map of one type, built from that base map (wind included) with the TE's pressure and temperature.</summary>
+    public static WeatherMap NewFrom(WeatherBase b, int type)
+    {
+        var m = (b.Map(type) ?? throw new InvalidOperationException($"no {TypeNames[type]} base map")).Clone();
+        m.Fill(type, b);
+        return m;
+    }
+}
+
+/// <summary>
+/// What a painted cell takes its values from: the four base maps of the theater (Sunny / Fair / Poor / Inclement.fmap,
+/// converted to the TE map's version) and the TE's per-type pressure and temperature from its .twx.
+/// </summary>
+public sealed class WeatherBase
+{
+    private readonly WeatherMap?[] _maps = new WeatherMap?[5];
+    private WeatherSettings? _twx;
+
+    public static WeatherBase Load(string campaignDir, WeatherSettings? twx, int version, int width, int height)
+    {
+        var b = new WeatherBase { _twx = twx };
+        for (int t = 1; t <= 4; t++)
+        {
+            if (WeatherMap.BaseMapPath(campaignDir, t) is not { } p) continue;
+            try
+            {
+                var m = WeatherMap.Read(p);
+                if (m.Width != width || m.Height != height) continue;
+                b._maps[t] = m.ToVersion(version);
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException or IOException) { }
+        }
+        return b;
+    }
+
+    public bool Has(int type) => type >= 1 && type <= 4 && _maps[type] != null;
+    public WeatherMap? Map(int type) => Has(type) ? _maps[type] : null;
+    public float? Pressure(int type) => _twx?.TypePressure[type - 1];
+    public float? Temperature(int type) => _twx?.TypeTemperature[type - 1];
 }
