@@ -691,5 +691,33 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("building TE not found: weather edit not checked");
 }
 
+// TE weather: where Save writes, and which .twx a TE without one starts from
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather save: {what}"); }
+  string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+  if (File.Exists(Path.Combine(kc, "building.tac")) && File.Exists(Path.Combine(kc, "suwon.twx"))) {
+    string root = Path.Combine(Path.GetTempPath(), "bmssuite-wxsave-test");
+    if (Directory.Exists(root)) Directory.Delete(root, true);
+    string edits = Path.Combine(root, "edits"), inst = Path.Combine(root, "install"), lone = Path.Combine(root, "lone");
+    foreach (var d in new[] { edits, inst, lone }) Directory.CreateDirectory(d);
+    var wsBms = new CC.CampaignWorkspace { EditsFolder = edits, SourceCampaignDirs = new List<string> { kc } };
+    var t1 = CC.WeatherFiles.SaveTargets(wsBms, Path.Combine(kc, "building.tac"));
+    E($"a TE in BMS's Campaign folder is saved there only ({string.Join(" | ", t1)})", t1.Count == 1 && string.Equals(t1[0], kc, StringComparison.OrdinalIgnoreCase));
+    File.WriteAllText(Path.Combine(edits, "x.tac"), ""); File.WriteAllText(Path.Combine(inst, "x.tac"), "");
+    var wsProj = new CC.CampaignWorkspace { EditsFolder = edits, InstallCopyDir = inst, SourceCampaignDirs = new List<string> { kc } };
+    var t2 = CC.WeatherFiles.SaveTargets(wsProj, Path.Combine(edits, "x.tac"));
+    E($"a project TE is saved in its edits folder and in the Install copy ({t2.Count})", t2.Count == 2 && t2.Contains(edits) && t2.Contains(inst));
+    File.Copy(Path.Combine(kc, "building.twx"), Path.Combine(edits, "det.twx")); File.Copy(Path.Combine(kc, "suwon.twx"), Path.Combine(edits, "map.twx"));
+    var tw = CC.WeatherFiles.TwxTemplate(wsProj, Path.Combine(edits, "x.tac"));
+    E($"a TE without .twx starts from a Map Model .twx of its folder ({Path.GetFileName(tw)})", tw != null && Path.GetFileName(tw) == "map.twx");
+    File.Copy(Path.Combine(kc, "building.twx"), Path.Combine(edits, "x.twx"));
+    E("a TE with its own .twx keeps it", CC.WeatherFiles.TwxTemplate(wsProj, Path.Combine(edits, "x.tac")) is { } own && Path.GetFileName(own) == "x.twx");
+    File.WriteAllText(Path.Combine(lone, "y.tac"), "");
+    var wsLone = new CC.CampaignWorkspace { EditsFolder = lone };
+    E("no .twx anywhere: no template", CC.WeatherFiles.TwxTemplate(wsLone, Path.Combine(lone, "y.tac")) == null);
+    Directory.Delete(root, true);
+  } else Console.WriteLine("building TE not found: weather save not checked");
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;

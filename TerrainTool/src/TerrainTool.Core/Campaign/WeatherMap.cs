@@ -262,3 +262,47 @@ public sealed class WeatherBase
     public float? Pressure(int type) => _twx?.TypePressure[type - 1];
     public float? Temperature(int type) => _twx?.TypeTemperature[type - 1];
 }
+
+/// <summary>Where a TE's weather files go, and which .twx a TE without one starts from.</summary>
+public static class WeatherFiles
+{
+    /// <summary>
+    /// The folders Save writes the TE's .twx and .fmap into: the one its .tac is in, plus, for a Terrain Tool project, the
+    /// Install copy when the same TE is there (so a later project install does not bring back the old weather).
+    /// </summary>
+    public static IReadOnlyList<string> SaveTargets(CampaignWorkspace ws, string tacPath)
+    {
+        string dir = Path.GetDirectoryName(Path.GetFullPath(tacPath))!;
+        var res = new List<string> { dir };
+        if (ws.InstallCopyDir is { } inst && SameDir(dir, ws.EditsFolder) && !SameDir(inst, dir)
+            && File.Exists(Path.Combine(inst, Path.GetFileName(tacPath))))
+            res.Add(inst);
+        return res;
+    }
+
+    /// <summary>
+    /// The .twx to start from: the TE's own; otherwise one of another TE in the same folder, then in the other campaign
+    /// folders, Map Model ones first; null when there is none.
+    /// </summary>
+    public static string? TwxTemplate(CampaignWorkspace ws, string tacPath)
+    {
+        string own = Path.ChangeExtension(tacPath, ".twx");
+        if (File.Exists(own)) return own;
+        string dir = Path.GetDirectoryName(Path.GetFullPath(tacPath))!;
+        var dirs = new List<string> { dir };
+        foreach (var d in ws.SearchDirs()) if (!string.IsNullOrEmpty(d) && !dirs.Any(x => SameDir(x, d))) dirs.Add(d);
+        foreach (var d in dirs)
+        {
+            if (!Directory.Exists(d)) continue;
+            var ok = new List<(string Path, int Model)>();
+            foreach (var f in Directory.EnumerateFiles(d, "*.twx").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                try { ok.Add((f, WeatherSettings.Read(f).Model)); } catch (Exception e) when (e is InvalidDataException or IOException) { }
+            if (ok.Count > 0) return ok.OrderBy(x => x.Model == WeatherSettings.MapModel ? 0 : 1).First().Path;
+        }
+        return null;
+    }
+
+    private static bool SameDir(string a, string b) =>
+        !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) &&
+        string.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+}

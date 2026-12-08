@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,11 +15,11 @@ namespace CampaignEditor;
 /// </summary>
 public static class BackupStore
 {
-    public sealed record Entry(string Folder, string File, string Original, DateTime When, long Size)
+    public sealed record Entry(string Folder, string File, string Original, DateTime When, long Size, bool New = false)
     {
-        public string Name => System.IO.Path.GetFileName(File);
+        public string Name => New ? System.IO.Path.GetFileName(Original) : System.IO.Path.GetFileName(File);
         public string Date => When.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        public string SizeKb => (Size / 1024.0).ToString("N0", CultureInfo.InvariantCulture) + " KB";
+        public string SizeKb => New ? "(new file)" : (Size / 1024.0).ToString("N0", CultureInfo.InvariantCulture) + " KB";
         public bool OriginalExists => System.IO.File.Exists(Original);
     }
 
@@ -40,6 +40,24 @@ public static class BackupStore
         return dir;
     }
 
+    /// <summary>
+    /// Like Save, but a file that does not exist yet is recorded too: restoring that entry deletes the file again
+    /// (after backing it up), so a file a tool created can be taken back.
+    /// </summary>
+    public static string? SaveOrMarkNew(string file)
+    {
+        if (System.IO.File.Exists(file)) return Save(file);
+        string full = Path.GetFullPath(file);
+        string dir = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(dir);
+        string marker = Path.GetFileName(full) + NewMark;
+        System.IO.File.WriteAllText(Path.Combine(dir, marker), "");
+        System.IO.File.AppendAllText(Path.Combine(dir, Index), marker + "\t" + full + "\r\n");
+        return dir;
+    }
+
+    private const string NewMark = ".did-not-exist";
+
     public static List<Entry> List()
     {
         var res = new List<Entry>();
@@ -54,7 +72,7 @@ public static class BackupStore
                 var p = line.Split('\t');
                 if (p.Length < 2) continue;
                 string f = Path.Combine(dir, p[0]);
-                if (System.IO.File.Exists(f)) res.Add(new Entry(dir, f, p[1], when, new FileInfo(f).Length));
+                if (System.IO.File.Exists(f)) res.Add(new Entry(dir, f, p[1], when, new FileInfo(f).Length, p[0].EndsWith(NewMark, StringComparison.Ordinal)));
             }
         }
         return res.OrderByDescending(e => e.When).ToList();
@@ -64,6 +82,7 @@ public static class BackupStore
     public static string? Restore(Entry e)
     {
         string? kept = Save(e.Original);
+        if (e.New) { if (System.IO.File.Exists(e.Original)) System.IO.File.Delete(e.Original); return kept; }
         Directory.CreateDirectory(Path.GetDirectoryName(e.Original)!);
         System.IO.File.Copy(e.File, e.Original, true);
         return kept;
