@@ -618,6 +618,8 @@ if (File.Exists(tvtCam)) {
     E("base map lookup is case-insensitive (Balkans SUNNY.fmap)", CC.WeatherMap.BaseMapPath(Path.Combine(bd, "Add-On Balkans", "Campaign"), 1) is { } bp && File.Exists(bp));
     bool threw = false; try { CC.WeatherMap.Read(Path.Combine(kc, "building.twx")); } catch (InvalidDataException) { threw = true; }
     E("a file that is not a weather map is refused", threw);
+    var nw = bld.CellCenterKm(0, 0, 1024); var back = bld.CellAtKm(nw.EastKm, nw.NorthKm, 1024);
+    E($"cell 0 is the north-west corner of the theater ({nw.EastKm:0.0} km E, {nw.NorthKm:0.0} km N), and back ({back})", nw.EastKm < 10 && nw.NorthKm > 1014 && back == (0, 0) && bld.CellAtKm(1, 1, 1024) == (0, 58));
   } else Console.WriteLine("BMS not installed: weather map not checked");
 }
 

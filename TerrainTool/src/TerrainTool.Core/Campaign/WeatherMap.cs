@@ -102,6 +102,20 @@ public sealed class WeatherMap
     public int Index(int x, int y) => y * Width + x;
     public bool Inside(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
 
+    /// <summary>
+    /// Where a cell lies on the theater, in km east and north of the south-west corner. The grid covers the whole theater:
+    /// row 0 is the north edge, column 0 the west edge (as BMS's own weather map previews show them).
+    /// </summary>
+    public (double EastKm, double NorthKm) CellCenterKm(int x, int y, double theaterKm) =>
+        ((x + 0.5) * theaterKm / Width, theaterKm - (y + 0.5) * theaterKm / Height);
+
+    /// <summary>The cell under a theater position (km east / north of the south-west corner), or null outside the grid.</summary>
+    public (int X, int Y)? CellAtKm(double eastKm, double northKm, double theaterKm)
+    {
+        int x = (int)Math.Floor(eastKm / theaterKm * Width), y = (int)Math.Floor((theaterKm - northKm) / theaterKm * Height);
+        return Inside(x, y) ? (x, y) : null;
+    }
+
     public int GetInt(int field, int x, int y) => (int)Planes[field][Index(x, y)];
     public float GetFloat(int field, int x, int y) => BitConverter.UInt32BitsToSingle(Planes[field][Index(x, y)]);
     public void SetInt(int field, int x, int y, int v) => Planes[field][Index(x, y)] = (uint)v;

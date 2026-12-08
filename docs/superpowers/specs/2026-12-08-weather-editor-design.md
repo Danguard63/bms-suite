@@ -110,9 +110,9 @@ BMS's base maps do not vary pressure and temperature by cell (`Sunny.fmap` is 10
 - **Save writes `.twx` + `.fmap` next to the `.tac` it was found with.** In BMS's Campaign folder: BMS must be closed, backup first. In the edits folder or a project: written there; for a project, also refreshed in the project's `Output\Install\<add-on>\Campaign` copy when that `.tac` exists there, so a later project install does not bring back the old weather.
 - A backup of a file that did not exist records that, so Restore removes the new file.
 
-## Grid placement (builder check, settled as an assumption + first verification)
+## Grid placement (verified)
 
-Assumption: the grid covers the whole theater edge to edge (cell = theater size / grid size: 1024 km / 59 ≈ 17.4 km in Korea, 2048 km / 118 ≈ 17.4 km in Mideast128), cell 0 at the south-west corner, rows west to east. **The first build step verifies this in game** (a test TE with one corner and one off-centre cell painted Inclement, flown or checked on the in-game weather map) before the map view is built; the drawing code takes origin and orientation from one place so a correction is one change.
+The grid covers the whole theater edge to edge (cell = theater size / grid size: 1024 km / 59 ≈ 17.4 km in Korea, 2048 km / 118 ≈ 17.4 km in Mideast128). **Row 0 is the north edge and column 0 the west edge**; cell index = row × width + column. Verified against BMS's own preview images of the weather maps (`Campaign\WeatherMapsUpdates\Weather Maps Previews@000.png` against `100000.fmap`: the Sunny area over the Yellow Sea and the Fair patches in the north and south-east line up only with this orientation). `WeatherMap.CellCenterKm` / `CellAtKm` hold it in one place; CoreTest pins it. A test TE (`wx orient`, Inclement around cell (2, 2) = north-west, Poor around (40, 10) = north-east of centre) confirms it in BMS as the last acceptance check.
 
 ## The window
 
@@ -154,7 +154,7 @@ In the Campaign Editor, **Theater files → TE weather (.fmap)…**, next to "Ca
 
 ## Open points to verify (before or during building)
 
-1. **Grid orientation and coverage:** see "Grid placement" — verified first.
+1. **Grid orientation and coverage:** settled, see "Grid placement".
 2. **`.twx` offset 0xF8:** whether it must be 1 for the map to be used, or whether it turns on time evolution (WeatherMapsUpdates). Verify in game with both values.
 3. **Base map vs. time of day:** whether BMS adjusts pressure/temperature from the map by time of day, or uses them as written.
 4. Meaning of fmap header values 3–10 and of the "likely" fields: shown raw until confirmed.
