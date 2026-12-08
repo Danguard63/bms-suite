@@ -164,7 +164,7 @@ public sealed class CampaignEditorWindow : Window
         triB.Click += (_, _) => new TriggersWindow(_ws, _doc) { Owner = this }.Show();
         var wxB = new Button { Content = "TE weather (.fmap)…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
             ToolTip = "The weather of a Tactical Engagement: see which weather BMS flies, paint the weather map cell by cell (Sunny, Fair, Poor, Inclement) and save it so BMS uses it" };
-        wxB.Click += (_, _) => new WeatherWindow(_ws) { Owner = this }.Show();
+        wxB.Click += (_, _) => new WeatherWindow(_ws, _doc?.Path) { Owner = this }.Show();
         var filesMenu = BmsSuiteUi.SuiteTheme.MenuButton("Theater files", new[] { stB, atcB, aiB, teB, thrB, triB, wxB }, "Station ILS, ATC airbase voices, Campaign AI, TE lists, campaign terrain (.thr), campaign triggers (.tri), TE weather (.fmap)");
         filesMenu.Margin = new Thickness(0, 0, 12, 0);
         var timeB = new Button { Content = "Start time…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),

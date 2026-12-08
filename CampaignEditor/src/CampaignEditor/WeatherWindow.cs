@@ -34,12 +34,15 @@ public sealed class WeatherWindow : Window
     private string? _tac;
     private WeatherMap? _map;
     private WeatherSettings? _twx;
+    /// <summary>The settings a save will write: the TE's own .twx, or the one Save starts from; painted cells take its pressure and temperature.</summary>
+    private WeatherSettings? _values;
     private WeatherBase? _base;
     private readonly Stack<WeatherMap> _undoStack = new();
     private bool _dirty;
     private (int X, int Y)? _sel;
 
-    public WeatherWindow(CampaignWorkspace ws)
+    /// <param name="current">The file open in the editor: when it is a TE, the window starts on it.</param>
+    public WeatherWindow(CampaignWorkspace ws, string? current = null)
     {
         _ws = ws;
         Title = "TE weather (.fmap) – " + ws.Name;
@@ -125,7 +128,8 @@ public sealed class WeatherWindow : Window
         Content = root;
 
         Closing += (_, e) => { if (!ConfirmDiscard()) e.Cancel = true; };
-        if (_tes.Items.Count > 0) _tes.SelectedIndex = 0; else _status.Text = "No TE (.tac) in the campaign folders (" + string.Join(", ", ws.SearchDirs()) + ").";
+        int start = current == null ? -1 : _tes.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => string.Equals(Path.GetFileName((string)i.Tag), Path.GetFileName(current), StringComparison.OrdinalIgnoreCase));
+        if (_tes.Items.Count > 0) _tes.SelectedIndex = Math.Max(0, start); else _status.Text = "No TE (.tac) in the campaign folders (" + string.Join(", ", ws.SearchDirs()) + ").";
         UpdateButtons();
     }
 
@@ -146,25 +150,28 @@ public sealed class WeatherWindow : Window
     private void LoadTe()
     {
         _tac = (_tes.SelectedItem as ComboBoxItem)?.Tag as string;
-        _map = null; _twx = null; _base = null; _sel = null; _undoStack.Clear(); _dirty = false;
+        _map = null; _twx = null; _values = null; _base = null; _sel = null; _undoStack.Clear(); _dirty = false;
         _cell.Children.Clear();
         if (_tac == null) { Refresh(); return; }
         string fmap = Path.ChangeExtension(_tac, ".fmap"), twx = Path.ChangeExtension(_tac, ".twx");
         var notes = new List<string>();
         try { if (File.Exists(twx)) _twx = WeatherSettings.Read(twx); }
         catch (Exception ex) when (ex is IOException or InvalidDataException) { notes.Add(".twx not readable: " + ex.Message); }
+        _values = _twx;
+        if (_values == null && WeatherFiles.TwxTemplate(_ws, _tac) is { } tpl)
+            try { _values = WeatherSettings.Read(tpl); } catch (Exception ex) when (ex is IOException or InvalidDataException) { }
         string? baseDir = BaseMapDir();
         try
         {
             if (File.Exists(fmap))
             {
                 _map = WeatherMap.Read(fmap);
-                if (baseDir != null) _base = WeatherBase.Load(baseDir, _twx, _map.Version, _map.Width, _map.Height);
+                if (baseDir != null) _base = WeatherBase.Load(baseDir, _values, _map.Version, _map.Width, _map.Height);
             }
             else if (baseDir != null)
             {
                 var fair = WeatherMap.Read(WeatherMap.BaseMapPath(baseDir, WeatherMap.Fair) ?? WeatherMap.BaseMapPath(baseDir, WeatherMap.Sunny)!);
-                _base = WeatherBase.Load(baseDir, _twx, 8, fair.Width, fair.Height);
+                _base = WeatherBase.Load(baseDir, _values, 8, fair.Width, fair.Height);
                 int t = _base.Has(WeatherMap.Fair) ? WeatherMap.Fair : WeatherMap.Sunny;
                 _map = WeatherMap.NewFrom(_base, t);
                 notes.Add($"the TE has no .fmap yet: starting from all {WeatherMap.TypeNames[t]}");
@@ -275,7 +282,7 @@ public sealed class WeatherWindow : Window
             if (m.Version < _map.Version) m = m.ToVersion(_map.Version);
             _undoStack.Push(_map.Clone());
             _map = m;
-            if (BaseMapDir() is { } bd) _base = WeatherBase.Load(bd, _twx, _map.Version, _map.Width, _map.Height);
+            if (BaseMapDir() is { } bd) _base = WeatherBase.Load(bd, _values, _map.Version, _map.Width, _map.Height);
             Changed($"Loaded {Path.GetFileName(dlg.FileName)}.");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException) { MessageBox.Show(this, ex.Message, Title); }
@@ -432,6 +439,7 @@ public sealed class WeatherWindow : Window
         private WeatherMap? _map;
         private ImageSource? _bg;
         private bool _painting;
+        private (int X, int Y)? _last;
         public event Action<(int X, int Y), bool>? Painted;
         public event Action<(int X, int Y)>? Picked;
         public event Action? StrokeEnded;
@@ -484,14 +492,19 @@ public sealed class WeatherWindow : Window
         {
             base.OnMouseDown(e);
             if (CellAt(e.GetPosition(this)) is not { } c) return;
-            if (e.ChangedButton == MouseButton.Left) { _painting = true; CaptureMouse(); Painted?.Invoke(c, true); }
+            if (e.ChangedButton == MouseButton.Left) { _painting = true; _last = c; CaptureMouse(); Painted?.Invoke(c, true); }
             else if (e.ChangedButton == MouseButton.Right) Picked?.Invoke(c);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (_painting && CellAt(e.GetPosition(this)) is { } c) Painted?.Invoke(c, false);
+            if (!_painting || CellAt(e.GetPosition(this)) is not { } c || _last is not { } l || c == l) return;
+            // a fast drag skips cells between two mouse events: paint the cells on the line between them too
+            int steps = Math.Max(Math.Abs(c.X - l.X), Math.Abs(c.Y - l.Y));
+            for (int i = 1; i <= steps; i++)
+                Painted?.Invoke((l.X + (int)Math.Round((c.X - l.X) * (double)i / steps), l.Y + (int)Math.Round((c.Y - l.Y) * (double)i / steps)), false);
+            _last = c;
         }
 
         protected override void OnMouseUp(MouseButtonEventArgs e)
