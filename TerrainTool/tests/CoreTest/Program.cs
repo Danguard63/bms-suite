@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using TerrainTool.Core.Geo;
 using TerrainTool.Core.Theater;
 using CC = TerrainTool.Core.Campaign;
@@ -592,6 +592,32 @@ if (File.Exists(tvtCam)) {
     var kto = CC.TriggerCheck.Check(File.ReadAllText(ktoSave0));
     E($"Korea Save0: no errors ({Dump(kto.Where(i => i.Level == CC.IssueLevel.Error).ToList())})", kto.All(i => i.Level != CC.IssueLevel.Error));
   }
+}
+
+// TE weather map (.fmap): read / write / v5 -> v8, against the BMS files
+{
+  void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather map: {what}"); }
+  string bd = @"C:\Falcon BMS 4.38\Data", kc = Path.Combine(bd, "Campaign");
+  if (Directory.Exists(kc)) {
+    var files = Directory.EnumerateFiles(bd, "*.fmap", SearchOption.AllDirectories)
+      .Where(f => !f.Contains("WeatherMapsUpdates", StringComparison.OrdinalIgnoreCase)).Take(200).ToList();
+    var bad = files.Where(f => !CC.WeatherMap.Read(f).ToBytes().AsSpan().SequenceEqual(File.ReadAllBytes(f))).ToList();
+    E($"{files.Count} BMS .fmap files read and written back byte for byte ({string.Join(", ", bad.Select(Path.GetFileName))})", files.Count > 20 && bad.Count == 0);
+    var sun8 = CC.WeatherMap.Read(Path.Combine(kc, "Sunny.fmap")).ToVersion(8);
+    var suwon = CC.WeatherMap.Read(Path.Combine(kc, "suwon.fmap"));
+    var diff = Enumerable.Range(0, 30).Where(f => !sun8.Planes[f].AsSpan().SequenceEqual(suwon.Planes[f])).ToList();
+    E($"Sunny.fmap v5 -> v8 = what BMS saved for suwon.tac except visibility (planes differing: {string.Join(",", diff)})",
+      sun8.Version == 8 && sun8.FieldCount == 30 && diff.SequenceEqual(new[] { 28 }) && sun8.HeaderExtra.SequenceEqual(suwon.HeaderExtra));
+    var bld = CC.WeatherMap.Read(Path.Combine(kc, "building.fmap"));
+    var tc = bld.TypeCounts();
+    E($"building.fmap: all Fair at 1013 hPa / 15 C ({string.Join(" ", tc.Select(k => k.Key + ":" + k.Value))}, {bld.Pressure(0, 0)}, {bld.Temperature(0, 0)})",
+      tc.Count == 1 && tc[2] == 3481 && bld.Pressure(0, 0) == 1013f && bld.Temperature(0, 0) == 15f);
+    var me = Path.Combine(bd, "Add-On Mideast128", "Campaign", "Fair.fmap");
+    if (File.Exists(me)) { var me8 = CC.WeatherMap.Read(me); E($"Mideast128 Fair.fmap is v8 118x118 ({me8.Version} {me8.Width}x{me8.Height})", me8.Version == 8 && me8.Width == 118 && me8.Height == 118); }
+    E("base map lookup is case-insensitive (Balkans SUNNY.fmap)", CC.WeatherMap.BaseMapPath(Path.Combine(bd, "Add-On Balkans", "Campaign"), 1) is { } bp && File.Exists(bp));
+    bool threw = false; try { CC.WeatherMap.Read(Path.Combine(kc, "building.twx")); } catch (InvalidDataException) { threw = true; }
+    E("a file that is not a weather map is refused", threw);
+  } else Console.WriteLine("BMS not installed: weather map not checked");
 }
 
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
