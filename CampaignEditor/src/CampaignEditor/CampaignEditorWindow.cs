@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -162,7 +162,10 @@ public sealed class CampaignEditorWindow : Window
         var triB = new Button { Content = "Campaign triggers (.tri)…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
             ToolTip = "The trigger scripts of the campaigns (SaveN.tri: events, relations, priorities, end of the campaign): checked line by line with the rules BMS 4.38 follows, with the objectives, units and teams of the open file" };
         triB.Click += (_, _) => new TriggersWindow(_ws, _doc) { Owner = this }.Show();
-        var filesMenu = BmsSuiteUi.SuiteTheme.MenuButton("Theater files", new[] { stB, atcB, aiB, teB, thrB, triB }, "Station ILS, ATC airbase voices, Campaign AI, TE lists, campaign terrain (.thr), campaign triggers (.tri)");
+        var wxB = new Button { Content = "TE weather (.fmap)…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
+            ToolTip = "The weather of a Tactical Engagement: see which weather BMS flies, paint the weather map cell by cell (Sunny, Fair, Poor, Inclement) and save it so BMS uses it" };
+        wxB.Click += (_, _) => new WeatherWindow(_ws) { Owner = this }.Show();
+        var filesMenu = BmsSuiteUi.SuiteTheme.MenuButton("Theater files", new[] { stB, atcB, aiB, teB, thrB, triB, wxB }, "Station ILS, ATC airbase voices, Campaign AI, TE lists, campaign terrain (.thr), campaign triggers (.tri), TE weather (.fmap)");
         filesMenu.Margin = new Thickness(0, 0, 12, 0);
         var timeB = new Button { Content = "Start time…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 12, 0),
             ToolTip = "Day and hour the campaign or TE starts (as Mission Commander's Current Time), in the theater's local time or Zulu; the flights and moves already planned shift with it" };
