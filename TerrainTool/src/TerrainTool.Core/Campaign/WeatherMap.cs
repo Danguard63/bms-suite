@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 
 namespace TerrainTool.Core.Campaign;
 
@@ -180,6 +180,16 @@ public sealed class WeatherMap
     /// and wind (as vectors, level by level) averaged over its neighbourhood, nearer cells weighing more. Types and cloud
     /// values are left as they are.
     /// </summary>
+    /// <summary>True when a cell of another weather type lies within <paramref name="band"/> cells.</summary>
+    private bool NearOtherType(int x, int y, int band)
+    {
+        int t = Type(x, y);
+        for (int ny = y - band; ny <= y + band; ny++)
+            for (int nx = x - band; nx <= x + band; nx++)
+                if (Inside(nx, ny) && Type(nx, ny) != t) return true;
+        return false;
+    }
+
     public void Smooth(IEnumerable<(int X, int Y)> changed, int band = 3)
     {
         var mark = new bool[Cells];
@@ -193,7 +203,7 @@ public sealed class WeatherMap
             for (int x = 0; x < Width; x++)
             {
                 int c = Index(x, y);
-                if (!mark[c]) continue;
+                if (!mark[c] || !NearOtherType(x, y, band)) continue;
                 double wsum = 0, pr = 0, te = 0;
                 var u = new double[WindLevels]; var v = new double[WindLevels];
                 for (int ny = y - band; ny <= y + band; ny++)
@@ -278,6 +288,19 @@ public static class WeatherFiles
             && File.Exists(Path.Combine(inst, Path.GetFileName(tacPath))))
             res.Add(inst);
         return res;
+    }
+
+    public enum Target { BmsReads, EditorCopy, Refused }
+
+    /// <summary>
+    /// What a save into <paramref name="dir"/> means: BMS's own Campaign folder of the theater (BMS flies it), a copy of the
+    /// editor or of the project (BMS flies it once installed), or a folder of a project's sources, which is never written.
+    /// </summary>
+    public static Target Kind(CampaignWorkspace ws, string dir)
+    {
+        if (ws.Project != null && ws.Project.IsProtectedPath(dir)) return Target.Refused;
+        if (ws.BmsTheater != null && SameDir(dir, ws.BmsTheater.CampaignDir)) return Target.BmsReads;
+        return Target.EditorCopy;
     }
 
     /// <summary>

@@ -39,6 +39,7 @@ public sealed class WeatherWindow : Window
     private WeatherBase? _base;
     private readonly Stack<WeatherMap> _undoStack = new();
     private bool _dirty;
+    private bool _reselecting;
     private (int X, int Y)? _sel;
 
     /// <param name="current">The file open in the editor: when it is a TE, the window starts on it.</param>
@@ -55,7 +56,15 @@ public sealed class WeatherWindow : Window
                 foreach (var f in Directory.EnumerateFiles(d, "*.tac").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                     found.TryAdd(Path.GetFileName(f), f);
         foreach (var f in found.Values) _tes.Items.Add(new ComboBoxItem { Content = Path.GetFileNameWithoutExtension(f), Tag = f, ToolTip = f });
-        _tes.SelectionChanged += (_, _) => { if (ConfirmDiscard()) LoadTe(); };
+        _tes.SelectionChanged += (_, e) =>
+        {
+            if (_reselecting) return;
+            if (ConfirmDiscard()) { LoadTe(); return; }
+            // kept the changes: show again the TE they belong to
+            _reselecting = true;
+            _tes.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : null;
+            _reselecting = false;
+        };
 
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         var teBox = new StackPanel { Orientation = Orientation.Horizontal };
@@ -113,7 +122,7 @@ public sealed class WeatherWindow : Window
 
         var bottom = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
         var close = UnitText.Btn("Close", Close);
-        _save = UnitText.Btn("Save into BMS", Save, "Writes the TE's .fmap and .twx (Map Model, so BMS flies this map). The files replaced are backed up first. BMS must be closed.");
+        _save = UnitText.Btn("Save weather", Save, "Writes the TE's .fmap and .twx (Map Model, so BMS flies this map) next to the TE. The files replaced are backed up first. BMS must be closed.");
         _save.FontWeight = FontWeights.SemiBold;
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         right.Children.Add(_save); right.Children.Add(close);
@@ -156,10 +165,10 @@ public sealed class WeatherWindow : Window
         string fmap = Path.ChangeExtension(_tac, ".fmap"), twx = Path.ChangeExtension(_tac, ".twx");
         var notes = new List<string>();
         try { if (File.Exists(twx)) _twx = WeatherSettings.Read(twx); }
-        catch (Exception ex) when (ex is IOException or InvalidDataException) { notes.Add(".twx not readable: " + ex.Message); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { notes.Add(".twx not readable: " + ex.Message); }
         _values = _twx;
         if (_values == null && WeatherFiles.TwxTemplate(_ws, _tac) is { } tpl)
-            try { _values = WeatherSettings.Read(tpl); } catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+            try { _values = WeatherSettings.Read(tpl); } catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
         string? baseDir = BaseMapDir();
         try
         {
@@ -170,14 +179,17 @@ public sealed class WeatherWindow : Window
             }
             else if (baseDir != null)
             {
-                var fair = WeatherMap.Read(WeatherMap.BaseMapPath(baseDir, WeatherMap.Fair) ?? WeatherMap.BaseMapPath(baseDir, WeatherMap.Sunny)!);
-                _base = WeatherBase.Load(baseDir, _values, 8, fair.Width, fair.Height);
-                int t = _base.Has(WeatherMap.Fair) ? WeatherMap.Fair : WeatherMap.Sunny;
+                // a new map starts as Fair, or the mildest type the theater has a base map of
+                int t = new[] { WeatherMap.Fair, WeatherMap.Sunny, WeatherMap.Poor, WeatherMap.Inclement }.First(k => WeatherMap.BaseMapPath(baseDir, k) != null);
+                var first = WeatherMap.Read(WeatherMap.BaseMapPath(baseDir, t)!);
+                _base = WeatherBase.Load(baseDir, _values, 8, first.Width, first.Height);
                 _map = WeatherMap.NewFrom(_base, t);
                 notes.Add($"the TE has no .fmap yet: starting from all {WeatherMap.TypeNames[t]}");
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException) { notes.Add(".fmap not readable: " + ex.Message); _map = null; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException) { notes.Add(".fmap not readable: " + ex.Message); _map = null; }
+        if (baseDir != null && _map != null && _base != null && !Enumerable.Range(1, 4).Any(_base.Has))
+            notes.Add($"no base weather map of this grid ({_map.Width}×{_map.Height}) in the campaign folders: painting is not possible");
         if (baseDir == null) notes.Add("no base weather maps (Sunny/Fair/Poor/Inclement.fmap) in the campaign folders: painting is not possible");
         _status.Text = notes.Count > 0 ? string.Join("; ", notes) + "." : "";
         Refresh();
@@ -202,6 +214,7 @@ public sealed class WeatherWindow : Window
         {
             bool has = _base?.Has(t) == true;
             _brush[t].IsEnabled = has;
+            ToolTipService.SetShowOnDisabled(_brush[t], true);
             _brush[t].ToolTip = has ? null : $"No {WeatherMap.TypeNames[t]}.fmap base map of this grid in the campaign folders";
         }
         if (_brush[Brush].IsEnabled == false) { var first = Enumerable.Range(1, 4).FirstOrDefault(t => _brush[t].IsEnabled); if (first > 0) _brush[first].IsChecked = true; }
@@ -228,7 +241,8 @@ public sealed class WeatherWindow : Window
         bool ok = _map != null && _base != null;
         _grid.IsEnabled = ok;
         _undo.IsEnabled = _undoStack.Count > 0;
-        _save.IsEnabled = _map != null && _dirty;
+        // also with no change: saving switches a TE that is not Map Model to its map
+        _save.IsEnabled = _map != null && (_dirty || _twx == null || _twx.Model != WeatherSettings.MapModel);
     }
 
     // ---------------------------------------------------------------- editing
@@ -365,6 +379,16 @@ public sealed class WeatherWindow : Window
     {
         if (_map == null || _tac == null) return;
         if (BmsInstaller.IsBmsRunning()) { MessageBox.Show(this, "Falcon BMS is running: close it first.", Title, MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        var targets = WeatherFiles.SaveTargets(_ws, _tac);
+        if (targets.Any(d => WeatherFiles.Kind(_ws, d) == WeatherFiles.Target.Refused))
+        {
+            MessageBox.Show(this, $"{Path.GetFileName(_tac)} is in a source folder of the project, which is never written:\n\n{Path.GetDirectoryName(_tac)}\n\n" +
+                                  "Open the TE in the editor and save it first (it is saved into the project), then edit its weather.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        bool flies = targets.Any(d => WeatherFiles.Kind(_ws, d) == WeatherFiles.Target.BmsReads);
+        string where = flies ? "BMS flies this map (Map Model)."
+                             : "This folder is the editor's / the project's copy: BMS flies this map once the campaign files are installed into BMS.";
         string? tpl = WeatherFiles.TwxTemplate(_ws, _tac);
         if (tpl == null)
         {
@@ -374,11 +398,10 @@ public sealed class WeatherWindow : Window
         }
         WeatherSettings twx;
         try { twx = WeatherSettings.Read(tpl).WithMapModel(1); }
-        catch (Exception ex) when (ex is IOException or InvalidDataException) { MessageBox.Show(this, ex.Message, Title); return; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { MessageBox.Show(this, ex.Message, Title); return; }
         string name = Path.GetFileNameWithoutExtension(_tac);
-        var targets = WeatherFiles.SaveTargets(_ws, _tac);
         string from = string.Equals(tpl, Path.ChangeExtension(_tac, ".twx"), StringComparison.OrdinalIgnoreCase) ? "" : $"\nThe TE has no .twx: its settings start from {Path.GetFileName(tpl)}.";
-        if (MessageBox.Show(this, $"Write {name}.fmap and {name}.twx (Map Model) into\n\n{string.Join("\n", targets)}\n\nThe files there now are backed up first.{from}",
+        if (MessageBox.Show(this, $"Write {name}.fmap and {name}.twx (Map Model) into\n\n{string.Join("\n", targets)}\n\nThe files there now are backed up first.{from}\n\n{where}",
                 Title, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
@@ -396,7 +419,7 @@ public sealed class WeatherWindow : Window
         var sel = _sel;
         LoadTe();
         _sel = sel; ShowCell();
-        _status.Text = $"Saved into {string.Join(" and ", targets)}. BMS will fly this map (Map Model).";
+        _status.Text = $"Saved into {string.Join(" and ", targets)}. {where}";
     }
 
     private bool ConfirmDiscard()
@@ -511,7 +534,15 @@ public sealed class WeatherWindow : Window
         {
             base.OnMouseUp(e);
             if (e.ChangedButton != MouseButton.Left || !_painting) return;
-            _painting = false; ReleaseMouseCapture();
+            ReleaseMouseCapture();
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (!_painting) return;
+            // the stroke ends here, whatever took the mouse (button released, another window, a dialog)
+            _painting = false;
             StrokeEnded?.Invoke();
         }
     }

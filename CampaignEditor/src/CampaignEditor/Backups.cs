@@ -32,8 +32,7 @@ public static class BackupStore
     {
         if (!System.IO.File.Exists(file)) return null;
         string full = Path.GetFullPath(file);
-        string dir = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
-        Directory.CreateDirectory(dir);
+        string dir = FolderFor(Path.GetFileName(full));
         string dst = Path.Combine(dir, Path.GetFileName(full));
         System.IO.File.Copy(full, dst, true);
         System.IO.File.AppendAllText(Path.Combine(dir, Index), Path.GetFileName(full) + "\t" + full + "\r\n");
@@ -48,8 +47,7 @@ public static class BackupStore
     {
         if (System.IO.File.Exists(file)) return Save(file);
         string full = Path.GetFullPath(file);
-        string dir = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
-        Directory.CreateDirectory(dir);
+        string dir = FolderFor(Path.GetFileName(full) + NewMark);
         string marker = Path.GetFileName(full) + NewMark;
         System.IO.File.WriteAllText(Path.Combine(dir, marker), "");
         System.IO.File.AppendAllText(Path.Combine(dir, Index), marker + "\t" + full + "\r\n");
@@ -57,6 +55,19 @@ public static class BackupStore
     }
 
     private const string NewMark = ".did-not-exist";
+
+    /// <summary>
+    /// The folder of this second's backups; when it already holds a file of this name (two files with the same name saved
+    /// in the same second, e.g. a project's edits and Install copies), the next free "_2", "_3"… folder, so no backup
+    /// overwrites another.
+    /// </summary>
+    private static string FolderFor(string name)
+    {
+        string stamp = Path.Combine(Root, DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)), dir = stamp;
+        for (int n = 2; System.IO.File.Exists(Path.Combine(dir, name)); n++) dir = stamp + "_" + n;
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
 
     public static List<Entry> List()
     {
@@ -66,7 +77,7 @@ public static class BackupStore
         {
             string idx = Path.Combine(dir, Index);
             if (!System.IO.File.Exists(idx)) continue;
-            DateTime when = DateTime.TryParseExact(Path.GetFileName(dir), "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : Directory.GetCreationTime(dir);
+            DateTime when = DateTime.TryParseExact(Path.GetFileName(dir).Split('_', 3) is { Length: >= 2 } dp ? dp[0] + "_" + dp[1] : "", "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : Directory.GetCreationTime(dir);
             foreach (var line in System.IO.File.ReadAllLines(idx))
             {
                 var p = line.Split('\t');

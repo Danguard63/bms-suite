@@ -680,6 +680,10 @@ if (File.Exists(tvtCam)) {
     var cs = weCorner.Paint(0, 0, 5, 4, weBase); weCorner.Smooth(cs);
     var cs2 = weCorner.Paint(58, 58, 5, 1, weBase); weCorner.Smooth(cs2);
     bool noNan = weCorner.Planes.Skip(1).All(pl => pl.All(u => float.IsFinite(BitConverter.UInt32BitsToSingle(u))));
+    var weSame = weOrig.Clone();
+    var same = weSame.Paint(40, 40, 5, 2, weBase); weSame.Smooth(same);
+    bool sameWind = Enumerable.Range(3, 20).All(f => weSame.Planes[f].AsSpan().SequenceEqual(weOrig.Planes[f]));
+    E($"Smooth only blends near a change of type: Fair painted over Fair keeps the wind ({sameWind})", sameWind);
     E($"Paint and smooth at the corners: clipped ({cs.Count}, {cs2.Count} cells), no NaN ({noNan})", cs.Count == 9 && cs2.Count == 9 && noNan);
     string tmpBase = Path.Combine(Path.GetTempPath(), "bmssuite-wxbase-test");
     Directory.CreateDirectory(tmpBase); File.Copy(Path.Combine(kc, "Sunny.fmap"), Path.Combine(tmpBase, "Sunny.fmap"), true);
@@ -713,6 +717,11 @@ if (File.Exists(tvtCam)) {
     File.Copy(Path.Combine(kc, "building.twx"), Path.Combine(edits, "x.twx"));
     E("a TE with its own .twx keeps it", CC.WeatherFiles.TwxTemplate(wsProj, Path.Combine(edits, "x.tac")) is { } own && Path.GetFileName(own) == "x.twx");
     File.WriteAllText(Path.Combine(lone, "y.tac"), "");
+    var wxWsB = new CC.CampaignWorkspace { EditsFolder = Path.Combine(root, "edits"), BmsTheater = new CC.BmsTheater { CampaignDir = kc } };
+    E("a BMS theater's Campaign folder: BMS reads it", CC.WeatherFiles.Kind(wxWsB, kc) == CC.WeatherFiles.Target.BmsReads);
+    E("the editor's own folder: a copy BMS does not read", CC.WeatherFiles.Kind(wxWsB, Path.Combine(root, "edits")) == CC.WeatherFiles.Target.EditorCopy);
+    var wxWsP = new CC.CampaignWorkspace { EditsFolder = Path.Combine(root, "edits"), Project = new TerrainTool.Core.Project.TheaterProject { OldTheaterFolder = Path.Combine(root, "old") } };
+    E("a project's old-theater folder: never written", CC.WeatherFiles.Kind(wxWsP, Path.Combine(root, "old", "Campaign")) == CC.WeatherFiles.Target.Refused);
     var wsLone = new CC.CampaignWorkspace { EditsFolder = lone };
     E("no .twx anywhere: no template", CC.WeatherFiles.TwxTemplate(wsLone, Path.Combine(lone, "y.tac")) == null);
     Directory.Delete(root, true);
