@@ -606,18 +606,19 @@ if (File.Exists(tvtCam)) {
     var bad = files.Where(f => !CC.WeatherMap.Read(f).ToBytes().AsSpan().SequenceEqual(File.ReadAllBytes(f))).ToList();
     E($"{files.Count} BMS .fmap files read and written back byte for byte ({string.Join(", ", bad.Select(Path.GetFileName))})", files.Count > 20 && bad.Count == 0);
     var sun8 = CC.WeatherMap.Read(Path.Combine(kc, "Sunny.fmap")).ToVersion(8);
-    var suwon = CC.WeatherMap.Read(Path.Combine(kc, "suwon.fmap"));
+    var suwon = CC.WeatherMap.Read(Path.Combine(kc, "TR_BMS_07_Flameout.fmap"));
     var diff = Enumerable.Range(0, 30).Where(f => !sun8.Planes[f].AsSpan().SequenceEqual(suwon.Planes[f])).ToList();
-    E($"Sunny.fmap v5 -> v8 = what BMS saved for suwon.tac except visibility (planes differing: {string.Join(",", diff)})",
+    E($"Sunny.fmap v5 -> v8 = what BMS saved for TR_BMS_07_Flameout (all Sunny) except visibility (planes differing: {string.Join(",", diff)})",
       sun8.Version == 8 && sun8.FieldCount == 30 && diff.SequenceEqual(new[] { 28 }) && sun8.HeaderExtra.SequenceEqual(suwon.HeaderExtra));
-    var bld = CC.WeatherMap.Read(Path.Combine(kc, "building.fmap"));
+    var bld = CC.WeatherMap.Read(Path.Combine(kc, "Fair.fmap"));
     var tc = bld.TypeCounts();
-    E($"building.fmap: all Fair at 1013 hPa / 15 C ({string.Join(" ", tc.Select(k => k.Key + ":" + k.Value))}, {bld.Pressure(0, 0)}, {bld.Temperature(0, 0)})",
-      tc.Count == 1 && tc[2] == 3481 && bld.Pressure(0, 0) == 1013f && bld.Temperature(0, 0) == 15f);
+    bool uniform = Enumerable.Range(0, 59).All(y => Enumerable.Range(0, 59).All(x => bld.Pressure(x, y) == bld.Pressure(0, 0) && bld.Temperature(x, y) == bld.Temperature(0, 0)));
+    E($"Fair.fmap: all Fair, the same pressure and temperature everywhere ({string.Join(" ", tc.Select(k => k.Key + ":" + k.Value))}, {bld.Pressure(0, 0)}, {bld.Temperature(0, 0)}, {uniform})",
+      tc.Count == 1 && tc[2] == 3481 && uniform);
     var me = Path.Combine(bd, "Add-On Mideast128", "Campaign", "Fair.fmap");
     if (File.Exists(me)) { var me8 = CC.WeatherMap.Read(me); E($"Mideast128 Fair.fmap is v8 118x118 ({me8.Version} {me8.Width}x{me8.Height})", me8.Version == 8 && me8.Width == 118 && me8.Height == 118); }
     E("base map lookup is case-insensitive (Balkans SUNNY.fmap)", CC.WeatherMap.BaseMapPath(Path.Combine(bd, "Add-On Balkans", "Campaign"), 1) is { } bp && File.Exists(bp));
-    bool threw = false; try { CC.WeatherMap.Read(Path.Combine(kc, "building.twx")); } catch (InvalidDataException) { threw = true; }
+    bool threw = false; try { CC.WeatherMap.Read(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx")); } catch (InvalidDataException) { threw = true; }
     E("a file that is not a weather map is refused", threw);
     var nw = bld.CellCenterKm(0, 0, 1024); var back = bld.CellAtKm(nw.EastKm, nw.NorthKm, 1024);
     E($"cell 0 is the north-west corner of the theater ({nw.EastKm:0.0} km E, {nw.NorthKm:0.0} km N), and back ({back})", nw.EastKm < 10 && nw.NorthKm > 1014 && back == (0, 0) && bld.CellAtKm(1, 1, 1024) == (0, 58));
@@ -628,30 +629,33 @@ if (File.Exists(tvtCam)) {
 {
   void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather settings: {what}"); }
   string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
-  if (File.Exists(Path.Combine(kc, "building.twx")) && File.Exists(Path.Combine(kc, "suwon.twx"))) {
-    var wsB = CC.WeatherSettings.Read(Path.Combine(kc, "building.twx"));
-    E($"building.twx: Deterministic, flag 0, 21/15/13/11 C, 1020/1013/1005/994 hPa ({wsB.Model} {wsB.MapFlag} {string.Join("/", wsB.TypeTemperature)} {string.Join("/", wsB.TypePressure)})",
+  if (File.Exists(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx")) && File.Exists(Path.Combine(kc, "TR_BMS_07_Flameout.twx"))) {
+    var wsB = CC.WeatherSettings.Read(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx"));
+    E($"TE_BMS_02_F-15C_Defense.twx: Deterministic, flag 0, 21/15/13/11 C, 1020/1013/1005/994 hPa ({wsB.Model} {wsB.MapFlag} {string.Join("/", wsB.TypeTemperature)} {string.Join("/", wsB.TypePressure)})",
       wsB.Model == 2 && wsB.MapFlag == 0 && wsB.TypeTemperature.SequenceEqual(new[] { 21, 15, 13, 11 }) && wsB.TypePressure.SequenceEqual(new[] { 1020, 1013, 1005, 994 }));
-    var wsW = CC.WeatherSettings.Read(Path.Combine(kc, "suwon.twx"));
-    E($"suwon.twx: Map Model, flag 1 ({wsW.Model} {wsW.MapFlag})", wsW.Model == 3 && wsW.MapFlag == 1);
+    var wsW = CC.WeatherSettings.Read(Path.Combine(kc, "TR_BMS_07_Flameout.twx"));
+    E($"TR_BMS_07_Flameout.twx: Map Model, flag 1 ({wsW.Model} {wsW.MapFlag})", wsW.Model == 3 && wsW.MapFlag == 1);
     var wsM = wsB.WithMapModel(1);
     var changed = Enumerable.Range(0, wsB.Raw.Length).Where(i => wsB.Raw[i] != wsM.Raw[i]).ToList();
     E($"switching to Map Model changes only the model and the flag (bytes {string.Join(",", changed.Select(i => "0x" + i.ToString("X")))})",
       wsM.Model == 3 && wsM.MapFlag == 1 && changed.All(i => (i >= 0xD4 && i < 0xD8) || (i >= 0xF8 && i < 0xFC)) && changed.Count > 0 && wsB.Model == 2);
     E($"model names ({CC.WeatherSettings.ModelName(3)}, {CC.WeatherSettings.ModelName(2)})", CC.WeatherSettings.ModelName(3) == "Map Model" && CC.WeatherSettings.ModelName(2) == "Deterministic");
-    bool threw = false; try { CC.WeatherSettings.Read(Path.Combine(kc, "building.fmap")); } catch (InvalidDataException) { threw = true; }
+    bool threw = false; try { CC.WeatherSettings.Read(Path.Combine(kc, "Fair.fmap")); } catch (InvalidDataException) { threw = true; }
     E("a file that is not a .twx is refused", threw);
-  } else Console.WriteLine("building/suwon TE not found: weather settings not checked");
+  } else Console.WriteLine("BMS stock TEs not found: weather settings not checked");
 }
 
-// TE weather editing: fill, paint, smooth (Korea base maps + building.twx)
+// TE weather editing: fill, paint, smooth (Korea base maps, a stock Deterministic .twx, Fair.fmap with a stock TE's varied wind)
 {
   void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather edit: {what}"); }
   string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
-  if (File.Exists(Path.Combine(kc, "building.fmap")) && File.Exists(Path.Combine(kc, "Sunny.fmap"))) {
-    var weTwx = CC.WeatherSettings.Read(Path.Combine(kc, "building.twx"));
-    var weOrig = CC.WeatherMap.Read(Path.Combine(kc, "building.fmap"));
+  if (File.Exists(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx")) && File.Exists(Path.Combine(kc, "TR_BMS_08_TFR.fmap")) && File.Exists(Path.Combine(kc, "Sunny.fmap"))) {
+    var weTwx = CC.WeatherSettings.Read(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx"));
+    // all Fair at 1013 hPa / 15 C, as BMS saves a Fair TE, with the varied wind of a stock TE
     var weBase = CC.WeatherBase.Load(kc, weTwx, 8, 59, 59);
+    var weOrig = CC.WeatherMap.NewFrom(weBase, 2);
+    var weWindSrc = CC.WeatherMap.Read(Path.Combine(kc, "TR_BMS_08_TFR.fmap"));
+    for (int f = CC.WeatherMap.FWindSpeed; f < CC.WeatherMap.FCloudsFirst; f++) weOrig.Planes[f] = (uint[])weWindSrc.Planes[f].Clone();
     E("all four Korea base maps found", weBase.Has(1) && weBase.Has(2) && weBase.Has(3) && weBase.Has(4));
     var weFill = weOrig.Clone(); weFill.Fill(1, weBase);
     var sun = CC.WeatherMap.Read(Path.Combine(kc, "Sunny.fmap")).ToVersion(8);
@@ -693,29 +697,29 @@ if (File.Exists(tvtCam)) {
     Directory.Delete(tmpBase, true);
     var weNew = CC.WeatherMap.NewFrom(weBase, 2);
     E($"a new map: v8 59x59, all Fair at the TE's 1013 hPa ({weNew.Version} {weNew.Width}x{weNew.Height} {weNew.Pressure(0, 0)})", weNew.Version == 8 && weNew.Width == 59 && weNew.TypeCounts()[2] == 3481 && weNew.Pressure(0, 0) == 1013f);
-  } else Console.WriteLine("building TE not found: weather edit not checked");
+  } else Console.WriteLine("BMS stock TEs not found: weather edit not checked");
 }
 
 // TE weather: where Save writes, and which .twx a TE without one starts from
 {
   void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather save: {what}"); }
   string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
-  if (File.Exists(Path.Combine(kc, "building.tac")) && File.Exists(Path.Combine(kc, "suwon.twx"))) {
+  if (File.Exists(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.tac")) && File.Exists(Path.Combine(kc, "TR_BMS_07_Flameout.twx"))) {
     string root = Path.Combine(Path.GetTempPath(), "bmssuite-wxsave-test");
     if (Directory.Exists(root)) Directory.Delete(root, true);
     string edits = Path.Combine(root, "edits"), inst = Path.Combine(root, "install"), lone = Path.Combine(root, "lone");
     foreach (var d in new[] { edits, inst, lone }) Directory.CreateDirectory(d);
     var wsBms = new CC.CampaignWorkspace { EditsFolder = edits, SourceCampaignDirs = new List<string> { kc } };
-    var t1 = CC.WeatherFiles.SaveTargets(wsBms, Path.Combine(kc, "building.tac"));
+    var t1 = CC.WeatherFiles.SaveTargets(wsBms, Path.Combine(kc, "TE_BMS_02_F-15C_Defense.tac"));
     E($"a TE in BMS's Campaign folder is saved there only ({string.Join(" | ", t1)})", t1.Count == 1 && string.Equals(t1[0], kc, StringComparison.OrdinalIgnoreCase));
     File.WriteAllText(Path.Combine(edits, "x.tac"), ""); File.WriteAllText(Path.Combine(inst, "x.tac"), "");
     var wsProj = new CC.CampaignWorkspace { EditsFolder = edits, InstallCopyDir = inst, SourceCampaignDirs = new List<string> { kc } };
     var t2 = CC.WeatherFiles.SaveTargets(wsProj, Path.Combine(edits, "x.tac"));
     E($"a project TE is saved in its edits folder and in the Install copy ({t2.Count})", t2.Count == 2 && t2.Contains(edits) && t2.Contains(inst));
-    File.Copy(Path.Combine(kc, "building.twx"), Path.Combine(edits, "det.twx")); File.Copy(Path.Combine(kc, "suwon.twx"), Path.Combine(edits, "map.twx"));
+    File.Copy(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx"), Path.Combine(edits, "det.twx")); File.Copy(Path.Combine(kc, "TR_BMS_07_Flameout.twx"), Path.Combine(edits, "map.twx"));
     var tw = CC.WeatherFiles.TwxTemplate(wsProj, Path.Combine(edits, "x.tac"));
     E($"a TE without .twx starts from a Map Model .twx of its folder ({Path.GetFileName(tw)})", tw != null && Path.GetFileName(tw) == "map.twx");
-    File.Copy(Path.Combine(kc, "building.twx"), Path.Combine(edits, "x.twx"));
+    File.Copy(Path.Combine(kc, "TE_BMS_02_F-15C_Defense.twx"), Path.Combine(edits, "x.twx"));
     E("a TE with its own .twx keeps it", CC.WeatherFiles.TwxTemplate(wsProj, Path.Combine(edits, "x.tac")) is { } own && Path.GetFileName(own) == "x.twx");
     File.WriteAllText(Path.Combine(lone, "y.tac"), "");
     var wxWsB = new CC.CampaignWorkspace { EditsFolder = Path.Combine(root, "edits"), BmsTheater = new CC.BmsTheater { CampaignDir = kc } };
@@ -726,7 +730,7 @@ if (File.Exists(tvtCam)) {
     var wsLone = new CC.CampaignWorkspace { EditsFolder = lone };
     E("no .twx anywhere: no template", CC.WeatherFiles.TwxTemplate(wsLone, Path.Combine(lone, "y.tac")) == null);
     Directory.Delete(root, true);
-  } else Console.WriteLine("building TE not found: weather save not checked");
+  } else Console.WriteLine("BMS stock TEs not found: weather save not checked");
 }
 
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
