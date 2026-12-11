@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using TerrainTool.Core.Theater;
 
 namespace TerrainTool.Core.Project;
@@ -36,6 +36,8 @@ public sealed class TheaterProject
     public string BmsDataDir { get; set; } = "";
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsInstalledTheater => !string.IsNullOrWhiteSpace(InstalledTheaterTdf);
+    /// <summary>Heightmap step: give back part of the relief averaging flattens when a theater pixel covers several DEM pixels.</summary>
+    public bool DemSharpen { get; set; }
     /// <summary>Cartella di uscita scelta in Terrain Builder (vuota = Output\TB_Output del progetto).</summary>
     public string TbOutputFolder { get; set; } = "";
     /// <summary>Uscita della modalita' Water DEM rifatta nel tool (Output\WaterDem).</summary>

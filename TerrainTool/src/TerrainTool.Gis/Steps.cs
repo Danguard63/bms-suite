@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using OSGeo.GDAL;
 using OSGeo.OGR;
@@ -154,21 +154,31 @@ public sealed class HeightmapStep : ProcessingStep
         double minFt = ctx.Theater.MinHeightFt, maxFt = ctx.Theater.MaxHeightFt;
         int size = ctx.Size, clipped = 0;
         double lo = double.MaxValue, hi = double.MinValue;
+        double pixelM = ctx.SizeMeters / size;
+        bool sharpen = ctx.Project.DemSharpen && TerrainTool.Core.Geo.HeightSharpen.Worthwhile(pixelM);
+        if (ctx.Project.DemSharpen)
+            res.Notes.Add(sharpen ? $"Sharpened: {pixelM:0} m pixels average several 30 m DEM pixels, part of the relief given back"
+                                  : $"Not sharpened: {pixelM:0} m pixels are about the DEM's own 30 m, nothing to give back");
+        int halo = TerrainTool.Core.Geo.HeightSharpen.Halo;
         using (var ds = GisContext.OpenRaster(tmp))
         using (var fs = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 22))
         {
             var band = ds.GetRasterBand(1);
             const int rows = 128;
-            var buf = new float[size * rows];
+            var raw = new float[size * (rows + 2 * halo)];
             var outBuf = new byte[size * rows * 2];
             for (int y = 0; y < size; y += rows)
             {
                 ctx.Token.ThrowIfCancellationRequested();
                 int h = Math.Min(rows, size - y);
-                band.ReadRaster(pad, y + pad, size, h, buf, size, h, 0, 0);
+                // with sharpening the strip carries the rows above and below it that the filter reads
+                int a = sharpen ? Math.Max(0, y - halo) : y, b = sharpen ? Math.Min(size, y + h + halo) : y + h;
+                band.ReadRaster(pad, a + pad, size, b - a, raw, size, b - a, 0, 0);
+                for (int i = 0; i < size * (b - a); i++) if (!float.IsFinite(raw[i]) || raw[i] <= -1000) raw[i] = 0;
+                var buf = sharpen ? TerrainTool.Core.Geo.HeightSharpen.Apply(raw, size, b - a, y - a, y - a + h) : raw;
                 for (int i = 0; i < size * h; i++)
                 {
-                    double ft = float.IsFinite(buf[i]) && buf[i] > -1000 ? buf[i] * 3.280839895 : 0;
+                    double ft = buf[i] * 3.280839895;
                     if (ft < minFt) { ft = minFt; clipped++; } else if (ft > maxFt) { ft = maxFt; clipped++; }
                     if (ft < lo) lo = ft;
                     if (ft > hi) hi = ft;

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -221,6 +221,7 @@ public partial class MainWindow : Window
             if ((string)it.Tag == _project.PhotorealYear.ToString(Ci)) PhotoYearCombo.SelectedItem = it;
         if (PhotoYearCombo.SelectedItem == null) PhotoYearCombo.SelectedIndex = 0;
         PhotoFillCheck.IsChecked = _project.PhotorealFillGaps;
+        DemSharpenCheck.IsChecked = _project.DemSharpen;
         Title = $"BMS New Terrain Tool — {t.Name}";
         _loading = false;
         Recalculate();
@@ -450,6 +451,16 @@ public partial class MainWindow : Window
         SaveProject();
         Log($"Photoreal imagery: EOX Sentinel-2 cloudless {y}" + (y == 2016 ? " (CC BY 4.0)" : " (CC BY-NC-SA 4.0: non-commercial, share-alike; credit it in the theater)")
             + ". 'Sentinel-2 photoreal 4K' makes all tiles again with it; run the Kuwait/test step first to compare.");
+    }
+
+    private void OnDemSharpenChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = DemSharpenCheck.IsChecked == true;
+        if (on == _project.DemSharpen) return;
+        _project.DemSharpen = on;
+        SaveProject();
+        Log(on ? "Heightmap: sharpened where a pixel covers several DEM pixels (run the Heightmap step again)" : "Heightmap: plain average, not sharpened (run the Heightmap step again)");
     }
 
     private void OnPhotoFillChanged(object sender, RoutedEventArgs e)

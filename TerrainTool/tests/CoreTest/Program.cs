@@ -765,5 +765,69 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("BMS stock TEs not found: weather save not checked");
 }
 
+// Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }
+  // truth: a 30 m terrain with relief at every scale (amplitude ~ wavelength, like real terrain); the theater grid
+  // averages 2x2 of it (2048 km at 32768 px), the mesh joins the pixel centres; compared at full resolution
+  int hn = 512, hk = 2, hm = hn / hk;
+  var rnd = new Random(7);
+  var waves = Enumerable.Range(0, 60).Select(_ => { double l = 3 * Math.Pow(200 / 3.0, rnd.NextDouble()), a = rnd.NextDouble() * Math.PI;
+    return (fx: Math.Cos(a) * 2 * Math.PI / l, fy: Math.Sin(a) * 2 * Math.PI / l, amp: 0.6 * l, ph: rnd.NextDouble() * 6.3); }).ToArray();
+  var truth = new double[hn * hn];
+  for (int y = 0; y < hn; y++) for (int x = 0; x < hn; x++) truth[y * hn + x] = 500 + waves.Sum(wv => wv.amp * Math.Sin(wv.fx * x + wv.fy * y + wv.ph));
+  var avg = new float[hm * hm];
+  for (int y = 0; y < hm; y++) for (int x = 0; x < hm; x++)
+  {
+    double sum = 0; for (int dy = 0; dy < hk; dy++) for (int dx = 0; dx < hk; dx++) sum += truth[(y * hk + dy) * hn + x * hk + dx];
+    avg[y * hm + x] = (float)(sum / (hk * hk));
+  }
+  var sh = TerrainTool.Core.Geo.HeightSharpen.Apply(avg, hm, hm, 0, hm);
+  double MeshError(float[] g)
+  {
+    double e = 0; int cnt = 0;
+    for (int y = 12; y < hn - 12; y++) for (int x = 12; x < hn - 12; x++)
+    {
+      double gx = (x - (hk - 1) / 2.0) / hk, gy = (y - (hk - 1) / 2.0) / hk;
+      int x0 = (int)Math.Floor(gx), y0 = (int)Math.Floor(gy); double tx = gx - x0, ty = gy - y0;
+      double v = (1 - ty) * ((1 - tx) * g[y0 * hm + x0] + tx * g[y0 * hm + x0 + 1]) + ty * ((1 - tx) * g[(y0 + 1) * hm + x0] + tx * g[(y0 + 1) * hm + x0 + 1]);
+      e += Math.Pow(v - truth[y * hn + x], 2); cnt++;
+    }
+    return Math.Sqrt(e / cnt);
+  }
+  double eA = MeshError(avg), eS = MeshError(sh);
+  Expect($"the mesh is closer to the real terrain than with the plain average (error {eA:0.0} m -> {eS:0.0} m)", eS < 0.85 * eA);
+  bool inside = true;
+  for (int y = 0; y < hm && inside; y++) for (int x = 0; x < hm; x++)
+  {
+    float lo = float.MaxValue, hi = float.MinValue;
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+    { float v = avg[Math.Clamp(y + dy, 0, hm - 1) * hm + Math.Clamp(x + dx, 0, hm - 1)]; lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
+    if (sh[y * hm + x] < lo - 1e-3 || sh[y * hm + x] > hi + 1e-3) { inside = false; break; }
+  }
+  Expect("never above or below the pixels around it (no new spikes or pits)", inside);
+  // coast: sea at 0 m next to a 50 m cliff stays at 0, a flat area stays flat
+  int hc = 40; var coast = new float[hc * hc];
+  for (int y = 0; y < hc; y++) for (int x = 0; x < hc; x++) coast[y * hc + x] = x < 20 ? 0 : 50;
+  var cs = TerrainTool.Core.Geo.HeightSharpen.Apply(coast, hc, hc, 0, hc);
+  Expect("sea at 0 m stays at 0, flat land stays flat", Enumerable.Range(0, hc * hc).All(i => (i % hc < 20 ? cs[i] == 0 : cs[i] <= 50 && cs[i] >= 0)) && cs[5 * hc + 30] == 50 && cs[5 * hc + 5] == 0);
+  // sea next to land below sea level (Caspian shore, Mesopotamian marshes): the sea stays exactly at 0
+  var low = new float[hc * hc];
+  for (int y = 0; y < hc; y++) for (int x = 0; x < hc; x++) low[y * hc + x] = x < 20 ? 0 : x < 21 ? -8 : 300;
+  var ls = TerrainTool.Core.Geo.HeightSharpen.Apply(low, hc, hc, 0, hc);
+  Expect("sea at 0 m next to land below sea level stays at 0", Enumerable.Range(0, hc * hc).Where(i => i % hc < 20).All(i => ls[i] == 0));
+  // written in strips (as the step does) it is the same as the whole image at once
+  var strips = new float[hm * hm]; int halo = TerrainTool.Core.Geo.HeightSharpen.Halo;
+  for (int y0 = 0; y0 < hm; y0 += 37)
+  {
+    int y1 = Math.Min(hm, y0 + 37), a = Math.Max(0, y0 - halo), b = Math.Min(hm, y1 + halo);
+    var block = avg[(a * hm)..(b * hm)];
+    TerrainTool.Core.Geo.HeightSharpen.Apply(block, hm, b - a, y0 - a, y1 - a).CopyTo(strips, y0 * hm);
+  }
+  Expect("in strips the same as the whole image", strips.SequenceEqual(sh));
+  Expect("used only when the theater grid is coarser than the DEM (62 m yes, 31 m no)",
+    TerrainTool.Core.Geo.HeightSharpen.Worthwhile(2048000.0 / 32768) && !TerrainTool.Core.Geo.HeightSharpen.Worthwhile(1024000.0 / 32768));
+}
+
 Console.WriteLine(fail == 0 ? "ALL TESTS OK" : $"{fail} TESTS FAILED");
 return fail;
