@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -61,6 +61,12 @@ public sealed class MainWindow : Window
         Content = "Copy the Sim files they need", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0),
         ToolTip = "Missile, bomb and radar data and the flight models of AI-only aircraft (never those of the aircraft flyable in BMS).\n" +
                   "A destination using BMS's own Data\\Sim first gets a Sim folder of its own (a copy of BMS's).",
+    };
+    private readonly CheckBox _eWeapons = new()
+    {
+        Content = "Also copy its squadron's weapons", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0),
+        ToolTip = "For an aircraft: the weapons in the stores of its squadron that the destination does not have (e.g. the EF2000's Meteor, ASRAAM, ALARM, tanks)\n" +
+                  "are copied with it and stay in the squadron's stores. Without it they are left out and have to be copied one by one.",
     };
     /// <summary>The choices for the records the destination has with the same name but other values (table|name).</summary>
     private readonly Dictionary<string, Interchange.ConflictChoice> _eResolve = new(StringComparer.Ordinal);
@@ -363,7 +369,7 @@ public sealed class MainWindow : Window
         left.Children.Add(_eGrid);
 
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-        bar.Children.Add(_ePlan); bar.Children.Add(_eInstall); bar.Children.Add(_eChoices); bar.Children.Add(_eSim);
+        bar.Children.Add(_ePlan); bar.Children.Add(_eInstall); bar.Children.Add(_eChoices); bar.Children.Add(_eSim); bar.Children.Add(_eWeapons);
         var restore = Btn("Restore…"); restore.Click += (_, _) => Restore(); bar.Children.Add(restore);
         _eChoices.IsEnabled = false;
         var help = new TextBlock
@@ -390,6 +396,7 @@ public sealed class MainWindow : Window
         _eSearch.TextChanged += (_, _) => FillEntities();
         _eGrid.SelectionChanged += (_, _) => { _eCurrent = null; _eInstall.IsEnabled = false; _eChoices.IsEnabled = false; _eSum.Children.Clear(); };
         _eSim.Click += (_, _) => { _eCurrent = null; _eInstall.IsEnabled = false; };
+        _eWeapons.Click += (_, _) => { _eCurrent = null; _eInstall.IsEnabled = false; };
         _ePlan.Click += (_, _) => MakeEntityPlan();
         _eChoices.Click += (_, _) => { if (_eCurrent != null) MakeEntityPlan(ask: true); };
         _eInstall.Click += (_, _) => InstallEntities();
@@ -433,8 +440,8 @@ public sealed class MainWindow : Window
         Cursor = System.Windows.Input.Cursors.Wait;
         try
         {
-            bool sim = _eSim.IsChecked == true;
-            var p = Interchange.MakeEntities(s, d, _data.Text.Trim(), cts, resolve: _eResolve, copySim: sim);
+            bool sim = _eSim.IsChecked == true, weapons = _eWeapons.IsChecked == true;
+            var p = Interchange.MakeEntities(s, d, _data.Text.Trim(), cts, resolve: _eResolve, copySim: sim, squadronWeapons: weapons);
             // same name, other values: the user chooses; a choice can bring other records into the plan, so it is asked again
             // until every record of the plan has its choice (at most a few rounds)
             for (int round = 0; round < 6 && p.Conflicts.Count > 0 && (ask || p.Conflicts.Any(c => !_eResolve.ContainsKey(Interchange.ConflictKey(c.Table, c.Name)))); round++)
@@ -443,7 +450,7 @@ public sealed class MainWindow : Window
                 if (!AskConflicts(p)) { _status.Text = "Plan not made: the choices for the same-name records were not confirmed."; _eReport.Text = ""; _eCurrent = null; _eInstall.IsEnabled = false; return; }
                 Cursor = System.Windows.Input.Cursors.Wait;
                 ask = false;
-                p = Interchange.MakeEntities(s, d, _data.Text.Trim(), cts, resolve: _eResolve, copySim: sim);
+                p = Interchange.MakeEntities(s, d, _data.Text.Trim(), cts, resolve: _eResolve, copySim: sim, squadronWeapons: weapons);
             }
             bool blocked = p.Problems.Any(x => x.StartsWith("Source and destination", StringComparison.Ordinal) || x.StartsWith("The destination uses", StringComparison.Ordinal) || x.StartsWith("The source uses", StringComparison.Ordinal));
             _eCurrent = blocked ? null : p;
@@ -587,7 +594,7 @@ public sealed class MainWindow : Window
         {
             string work = Path.Combine(Root(), "Transfers", $"{Safe(p.Src.Name)}_to_{Safe(p.Dst.Name)}_items");
             // il piano si rifa' adesso: numeri liberi calcolati sui file attuali della destinazione
-            var fresh = Interchange.MakeEntities(p.Src, p.Dst, _data.Text.Trim(), _eCurrentCts, resolve: _eResolve, copySim: _eSim.IsChecked == true);
+            var fresh = Interchange.MakeEntities(p.Src, p.Dst, _data.Text.Trim(), _eCurrentCts, resolve: _eResolve, copySim: _eSim.IsChecked == true, squadronWeapons: _eWeapons.IsChecked == true);
             if (fresh.Blocking.Count > 0) throw new InvalidOperationException(string.Join("\n", fresh.Blocking));
             Interchange.Write(fresh, work, Path.Combine(work, "out"));
             var log = Interchange.Install(fresh, Path.Combine(work, "out"), BackupRoot);

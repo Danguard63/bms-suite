@@ -236,6 +236,38 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
       pyl.Success && int.Parse(pyl.Groups[1].Value) == ap.CtMap.GetValueOrDefault(6004, -1) && ap.Records.Any(r => r.Table == "CT" && r.Num == int.Parse(pyl.Groups[1].Value)));
   } else Console.WriteLine("EF2000 DELTA or Balkans not found: interchange to Balkans not checked");
 }
+// Interchange: an aircraft copied with its squadron's weapons (vrfgipjp's video: ALARM, Meteor, ASRAAM, tank copied one by one).
+// The destination is the installed theater that lacks the most of them (the EF2000 may already be installed in some).
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange squadron weapons: {what}"); }
+  string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
+  if (Directory.Exists(efData) && Directory.Exists(bmsData)) {
+    var es = TerrainTool.Core.Campaign.BmsTheater.List(efData).First();
+    TerrainTool.Core.Campaign.BmsTheater? dst = null; TerrainTool.Core.Database.Interchange.Plan? without = null; string leftLine = "";
+    foreach (var t in TerrainTool.Core.Campaign.BmsTheater.List(bmsData))
+    {
+      var pl = TerrainTool.Core.Database.Interchange.MakeEntities(es, t, bmsData, new List<int> { 6018 }, copySim: true);
+      if (pl.Problems.Any(x => x.Contains("never written") || x.Contains("nothing to copy"))) continue;
+      var line = pl.Report.FirstOrDefault(l => l.Contains("weapons the destination does not have left out")) ?? "";
+      if (line.Length > leftLine.Length) { dst = t; without = pl; leftLine = line; }
+    }
+    if (dst != null && without != null) {
+      var dstDb = TerrainTool.Core.Database.BmsDatabase.Load(dst.ObjectDir);
+      Expect($"{dst.Name}, without the option: the squadron's missing weapons are left out ({leftLine.Trim()})", leftLine.Length > 0);
+      var with = TerrainTool.Core.Database.Interchange.MakeEntities(es, dst, bmsData, new List<int> { 6018 }, copySim: true, squadronWeapons: true);
+      Expect($"{dst.Name}, with the option: nothing is left out", !with.Report.Any(l => l.Contains("weapons the destination does not have left out")));
+      var newW = with.Records.Where(r => r.Table == "WCD" && dstDb.Get("WCD", r.Num) == null).ToList();
+      var newNames = newW.Select(r => r.Fields.FirstOrDefault(f => f.Field == "Name").Value?.Trim() ?? "").ToList();
+      int lo = leftLine.IndexOf("left out (", StringComparison.Ordinal) + "left out (".Length, hi = leftLine.LastIndexOf(')');
+      var leftNames = lo >= "left out (".Length && hi > lo ? leftLine[lo..hi].TrimEnd('…').Split(", ").Select(x => x.Trim()).ToList() : new List<string>();
+      var stored = with.Records.Where(r => r.Table == "SSD" && dstDb.Get("SSD", r.Num) == null).SelectMany(r => r.Fields)
+        .Select(f => System.Text.RegularExpressions.Regex.Match(f.Field, @"^WpnStores_(\d+)$")).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+      Expect($"the weapons left out before are added and are in the new squadron stores ({string.Join(", ", leftNames)})",
+        leftNames.Count > 0 && leftNames.All(n => newW.Any(r => r.Fields.FirstOrDefault(f => f.Field == "Name").Value?.Trim() == n && stored.Contains(r.Num))));
+      Expect("each added weapon has its CT entry", newW.All(w => with.Records.Any(r => r.Table == "CT" && r.Fields.Any(f => f.Field == "EntityIdx" && f.Value.Trim() == w.Num.ToString()) && r.Fields.Any(f => f.Field == "EntityType" && f.Value.Trim() == "6"))));
+    } else Console.WriteLine("no installed theater lacks the EF2000's weapons: interchange squadron weapons not checked");
+  } else Console.WriteLine("EF2000 DELTA not found: interchange squadron weapons not checked");
+}
 // Terrain leveling check: BMS levels every heightmap pixel whose corner point is inside a TLD polygon (first polygon wins)
 {
   void ExpectT(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} leveling check: {what}"); }

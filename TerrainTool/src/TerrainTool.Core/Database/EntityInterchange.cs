@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using TerrainTool.Core.Campaign;
@@ -100,12 +100,14 @@ public static partial class Interchange
     /// with the same name (weapons, sensors, unit vehicles; the aircraft data with the same flight model) is used as it is in
     /// the destination instead of being added again with the source's values, and fields the destination's tables do not
     /// know are left out. Only the chosen entries themselves are added.</param>
+    /// <param name="squadronWeapons">An aircraft's squadron types (brought for the TE) keep in their stores the weapons the
+    /// destination does not have: they are copied too, instead of being left out.</param>
     /// <param name="modelMap">Source model numbers already decided (an old add-on's own models, copied into BMS's models with
     /// these numbers by the install): used as they are.</param>
     public static Plan MakeEntities(BmsTheater src, BmsTheater dst, string dataDir, IList<int> cts, bool preferDestination = false,
                                     IReadOnlyDictionary<int, int>? modelMap = null, IReadOnlyDictionary<int, int>? airframeMap = null,
                                     IReadOnlyDictionary<int, int>? acdAirframe = null,
-                                    IReadOnlyDictionary<string, ConflictChoice>? resolve = null, bool copySim = false)
+                                    IReadOnlyDictionary<string, ConflictChoice>? resolve = null, bool copySim = false, bool squadronWeapons = false)
     {
         var p = new Plan { Src = src, Dst = dst, BmsObjects = Path.Combine(dataDir, "Terrdata", "objects") };
         if (modelMap != null) foreach (var kv in modelMap) p.ModelMap[kv.Key] = kv.Value;
@@ -113,7 +115,7 @@ public static partial class Interchange
         if (DbInstaller.IsShared(dataDir, dst.ObjectDir)) { p.Problems.Add("The destination uses BMS's shared Terrdata\\objects (Korea): it is never written."); return p; }
         if (CompiledOnlyBlock(p, src, dst)) return p;
         NumberingCheck(p, dst);
-        var x = new EntityCopy(p, BmsDatabase.Load(src.ObjectDir), BmsDatabase.Load(dst.ObjectDir)) { PreferDestination = preferDestination, AirframeMap = airframeMap, AcdAirframe = acdAirframe, Resolve = resolve,
+        var x = new EntityCopy(p, BmsDatabase.Load(src.ObjectDir), BmsDatabase.Load(dst.ObjectDir)) { PreferDestination = preferDestination, AirframeMap = airframeMap, AcdAirframe = acdAirframe, Resolve = resolve, SquadronWeapons = squadronWeapons,
                                 SimFiles = copySim && !preferDestination ? new SimCopy.DataFiles(src, dst) : null };
         foreach (int ct in cts) x.Selected.Add(ct);
         foreach (int ct in cts)
@@ -167,6 +169,8 @@ public static partial class Interchange
         public IReadOnlyDictionary<int, int>? AcdAirframe;
         /// <summary>What to do with a record the destination has with the same name but other values (table|name → choice).</summary>
         public IReadOnlyDictionary<string, ConflictChoice>? Resolve;
+        /// <summary>See MakeEntities(squadronWeapons).</summary>
+        public bool SquadronWeapons;
         /// <summary>With "copy the Sim files": compares the data files sim records name (see MapLeaf).</summary>
         internal SimCopy.DataFiles? SimFiles;
 
@@ -338,6 +342,8 @@ public static partial class Interchange
                 {
                     // a weapon of the squadron's stock that the chosen aircraft does not carry: the destination's own of that name, or left out
                     var dw = S.Get("WCD", w) is { } sw2 && sw2.Name.Length > 0 ? D.All("WCD").FirstOrDefault(x => x.Name == sw2.Name) : null;
+                    // asked for: the weapons the destination does not have are copied with the aircraft
+                    if (dw == null && SquadronWeapons && S.Get("WCD", w) != null) { f.Add(($"WpnStores_{MapWcd(w).ToString(Ci)}", v)); continue; }
                     if (dw == null) { left.Add(S.Get("WCD", w)?.Name ?? $"WCD {w}"); continue; }
                     f.Add(($"WpnStores_{dw.Num.ToString(Ci)}", v));
                     continue;
