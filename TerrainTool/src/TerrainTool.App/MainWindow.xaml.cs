@@ -222,6 +222,7 @@ public partial class MainWindow : Window
         if (PhotoYearCombo.SelectedItem == null) PhotoYearCombo.SelectedIndex = 0;
         PhotoFillCheck.IsChecked = _project.PhotorealFillGaps;
         DemSharpenCheck.IsChecked = _project.DemSharpen;
+        DemSourceCombo.SelectedIndex = _project.DemAlosFirst ? 1 : 0;
         Title = $"BMS New Terrain Tool — {t.Name}";
         _loading = false;
         Recalculate();
@@ -451,6 +452,17 @@ public partial class MainWindow : Window
         SaveProject();
         Log($"Photoreal imagery: EOX Sentinel-2 cloudless {y}" + (y == 2016 ? " (CC BY 4.0)" : " (CC BY-NC-SA 4.0: non-commercial, share-alike; credit it in the theater)")
             + ". 'Sentinel-2 photoreal 4K' makes all tiles again with it; run the Kuwait/test step first to compare.");
+    }
+
+    private void OnDemSourceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        bool alos = DemSourceCombo.SelectedIndex == 1;
+        if (alos == _project.DemAlosFirst) return;
+        _project.DemAlosFirst = alos;
+        SaveProject();
+        Log(alos ? "Heightmap: ALOS AW3D30 first (Sources\\DEM\\ALOS), Copernicus for the cells ALOS doesn't have (run the Heightmap step again)"
+                 : "Heightmap: Copernicus first, ALOS only for the cells Copernicus doesn't have (run the Heightmap step again)");
     }
 
     private void OnDemSharpenChanged(object sender, RoutedEventArgs e)

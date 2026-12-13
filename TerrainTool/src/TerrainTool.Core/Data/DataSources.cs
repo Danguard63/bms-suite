@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using TerrainTool.Core.Theater;
 
 namespace TerrainTool.Core.Data;
@@ -142,8 +142,8 @@ public static class DataSources
         // Solo manuali: alternative per il DEM mode di Terrain Builder
         new() { Name = "SRTM 1 arc-second", Purpose = "30 m heights for TB DEM mode (alternative)", Url = "https://earthexplorer.usgs.gov/",
                 Login = "Yes (USGS, free)", Folder = @"Sources\DEM\SRTM_1", Extensions = new[] { ".tif", ".hgt", ".bil" }, Step = "TB DEM mode" },
-        new() { Name = "ALOS AW3D30", Purpose = "30 m heights for TB DEM mode (alternative)", Url = "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/",
-                Login = "Yes (JAXA, free)", Folder = @"Sources\DEM\ALOS", Extensions = new[] { ".tif" }, Step = "TB DEM mode" },
+        new() { Name = "ALOS AW3D30", Purpose = "30 m heights → theater heightmap when 'ALOS first' is chosen; also fills cells Copernicus doesn't have", Url = "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/",
+                Login = "Yes (JAXA, free)", Folder = @"Sources\DEM\ALOS", Extensions = new[] { ".tif" }, Step = "Heightmap" },
     };
 
     /// <summary>

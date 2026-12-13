@@ -38,6 +38,8 @@ public sealed class TheaterProject
     public bool IsInstalledTheater => !string.IsNullOrWhiteSpace(InstalledTheaterTdf);
     /// <summary>Heightmap step: give back part of the relief averaging flattens when a theater pixel covers several DEM pixels.</summary>
     public bool DemSharpen { get; set; }
+    /// <summary>Heightmap step: ALOS AW3D30 tiles first, Copernicus only for the cells ALOS doesn't have (false = Copernicus first).</summary>
+    public bool DemAlosFirst { get; set; }
     /// <summary>Cartella di uscita scelta in Terrain Builder (vuota = Output\TB_Output del progetto).</summary>
     public string TbOutputFolder { get; set; } = "";
     /// <summary>Uscita della modalita' Water DEM rifatta nel tool (Output\WaterDem).</summary>

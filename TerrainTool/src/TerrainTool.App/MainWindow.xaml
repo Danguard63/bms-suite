@@ -266,6 +266,11 @@
                             <CheckBox x:Name="PhotoFillCheck" Content="Fill gaps from other years" VerticalAlignment="Center" Margin="0,0,10,0"
                                       Checked="OnPhotoFillChanged" Unchecked="OnPhotoFillChanged"
                                       ToolTip="Where the chosen year has no imagery on land (black), take it from the other EOX years (more downloads). Open sea is never filled when the Watermap step has been run. Off: black parts stay black" />
+                            <ComboBox x:Name="DemSourceCombo" Width="190" Margin="0,0,10,0" SelectionChanged="OnDemSourceChanged"
+                                      ToolTip="Heightmap step: which 30 m DEM to use first. The other one fills the 1-degree cells the first doesn't have (Sources\DEM\COP30 / COP90 / ALOS). Both are surface models (forests and buildings included): Copernicus comes from radar, ALOS from optical stereo. Run the Heightmap step again after changing it.">
+                                <ComboBoxItem Content="Heightmap: Copernicus first" Tag="cop" />
+                                <ComboBoxItem Content="Heightmap: ALOS first" Tag="alos" />
+                            </ComboBox>
                             <CheckBox x:Name="DemSharpenCheck" Content="Sharpen heightmap" VerticalAlignment="Center" Margin="0,0,10,0"
                                       Checked="OnDemSharpenChanged" Unchecked="OnDemSharpenChanged"
                                       ToolTip="Heightmap step. When a theater pixel covers several 30 m DEM pixels (e.g. 2048 km at 32768 px = 62 m), averaging flattens ridges and fills valleys: this gives back part of that relief (about 30% closer to the real heights). Each pixel stays between the lowest and highest pixel around it, so no new spikes or pits; sea stays at 0. Not applied when the pixel is about the DEM's own size (1024 km at 32768 px). Run the Heightmap step again after changing it." />

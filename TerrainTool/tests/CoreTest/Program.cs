@@ -797,6 +797,27 @@ if (File.Exists(tvtCam)) {
   Directory.Delete(dir, true);
 }
 
+// DEM tiles: Copernicus or ALOS first, the other filling the 1-degree cells the first doesn't have
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} dem tiles: {what}"); }
+  var c30 = new[] { @"S\COP30\Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif", @"S\COP30\Copernicus_DSM_COG_10_N38_00_E127_00_DEM.tif" };
+  var c90 = new[] { @"S\COP90\Copernicus_DSM_COG_30_N37_00_E127_00_DEM.tif", @"S\COP90\Copernicus_DSM_COG_30_N39_00_E045_00_DEM.tif" };
+  var alos = new[] { @"S\ALOS\ALPSMLC30_N037E127_DSM.tif", @"S\ALOS\ALPSMLC30_N037E127_MSK.tif", @"S\ALOS\ALPSMLC30_N037E127_STK.tif",
+                     @"S\ALOS\N036E127_AVE_DSM.tif", @"S\ALOS\ALPSMLC30_S012W077_DSM.tif" };
+  string Names(IEnumerable<string> l) => string.Join(" ", l.Select(Path.GetFileName).OrderBy(x => x));
+  var cop = TerrainTool.Core.Geo.DemTiles.Pick(c30, c90, alos, alosFirst: false);
+  Expect($"Copernicus first: GLO-30, GLO-90 only for its missing cell, ALOS only for cells neither has ({Names(cop)})",
+    cop.Count == 5 && cop.Contains(c30[0]) && cop.Contains(c30[1]) && cop.Contains(c90[1]) && cop.Contains(alos[3]) && cop.Contains(alos[4]));
+  var al = TerrainTool.Core.Geo.DemTiles.Pick(c30, c90, alos, alosFirst: true);
+  Expect($"ALOS first: its DSM tiles only (no MSK/STK), Copernicus for the cells ALOS doesn't have ({Names(al)})",
+    al.Count == 5 && al.Contains(alos[0]) && al.Contains(alos[3]) && al.Contains(alos[4]) && al.Contains(c30[1]) && al.Contains(c90[1])
+    && !al.Contains(c30[0]) && !al.Any(f => f.Contains("_MSK") || f.Contains("_STK")));
+  Expect("a Copernicus name (Copernicus_DSM_COG_...) is not an ALOS height tile",
+    !TerrainTool.Core.Geo.DemTiles.IsAlosHeight(c30[0]) && TerrainTool.Core.Geo.DemTiles.IsAlosHeight(alos[0]) && TerrainTool.Core.Geo.DemTiles.IsAlosHeight(alos[3]));
+  Expect("cell keys agree across the two namings",
+    TerrainTool.Core.Geo.DemTiles.Cell("Copernicus_DSM_COG_10_S12_00_W077_00_DEM.tif") == TerrainTool.Core.Geo.DemTiles.Cell("ALPSMLC30_S012W077_DSM.tif"));
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }

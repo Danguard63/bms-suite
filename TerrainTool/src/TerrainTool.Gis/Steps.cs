@@ -114,36 +114,28 @@ public sealed class HeightmapStep : ProcessingStep
 {
     public override string Id => "heightmap";
     public override string Name => "Heightmap (DEM)";
-    public override string Description => "Copernicus DEM → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
+    public override string Description => "Copernicus or ALOS DEM → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
 
     /// <summary>
-    /// Tile GLO-30; dove manca (GLO-30 non pubblica alcuni paesi, es. Armenia e Azerbaigian) si usa la GLO-90 della stessa cella.
+    /// 1-degree tiles: Copernicus GLO-30 (GLO-90 where GLO-30 isn't published, e.g. Armenia and Azerbaijan) or ALOS AW3D30 first,
+    /// the other filling the cells the first doesn't have.
     /// </summary>
-    private static List<string> Tiles(GisContext ctx)
-    {
-        var t30 = ctx.SourceFiles(@"Sources\DEM\COP30", "*.tif");
-        var t90 = ctx.SourceFiles(@"Sources\DEM\COP90", "*.tif");
-        // chiave della cella: "N38_00_E045_00" dal nome Copernicus_DSM_COG_10_N38_00_E045_00_DEM.tif
-        static string Key(string f)
-        {
-            var m = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(f), @"[NS]\d\d_00_[EW]\d\d\d_00");
-            return m.Success ? m.Value : Path.GetFileName(f);
-        }
-        var have = new HashSet<string>(t30.Select(Key));
-        var res = new List<string>(t30);
-        res.AddRange(t90.Where(f => !have.Contains(Key(f))));
-        return res;
-    }
+    private static List<string> Tiles(GisContext ctx) => TerrainTool.Core.Geo.DemTiles.Pick(
+        ctx.SourceFiles(@"Sources\DEM\COP30", "*.tif"), ctx.SourceFiles(@"Sources\DEM\COP90", "*.tif"),
+        ctx.SourceFiles(@"Sources\DEM\ALOS", "*.tif"), ctx.Project.DemAlosFirst);
 
-    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 ? "Copernicus DEM tiles (GLO-30 or GLO-90)" : null;
+    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 ? "DEM tiles (Copernicus GLO-30/GLO-90 or ALOS AW3D30)" : null;
 
     public override StepResult Run(GisContext ctx, IProgress<StepProgress> p)
     {
         var res = new StepResult();
         var tiles = Tiles(ctx);
-        int n90 = tiles.Count(f => f.Contains("COG_30"));
-        ctx.Log?.Report($"  {tiles.Count} DEM tiles ({n90} GLO-90 tiles where GLO-30 is not published)");
-        string vrt = ctx.BuildVrt(tiles, "dem", p, "Building DEM mosaic");
+        int n90 = tiles.Count(f => f.Contains("COG_30")), nAlos = tiles.Count(TerrainTool.Core.Geo.DemTiles.IsAlosHeight);
+        int n30 = tiles.Count - n90 - nAlos;
+        ctx.Log?.Report($"  {tiles.Count} DEM tiles, {(ctx.Project.DemAlosFirst ? "ALOS first" : "Copernicus first")}: {nAlos} ALOS AW3D30, {n30} Copernicus GLO-30, {n90} GLO-90");
+        res.Notes.Add($"Source: {(ctx.Project.DemAlosFirst ? "ALOS AW3D30 first" : "Copernicus first")} ({nAlos} ALOS, {n30} GLO-30, {n90} GLO-90 tiles)");
+        // ALOS marks the few cells it has no height for with -9999: left out of the average instead of pulling it down
+        string vrt = ctx.BuildVrt(tiles, "dem", p, "Building DEM mosaic", "-srcnodata", "-9999", "-vrtnodata", "-9999");
         string tmp = ctx.Work($"dem_m_{ctx.N}.tif");
         int pad = ctx.WarpToTheater(vrt, tmp, ctx.Size, "average", "Float32", "GTiff", p, "Reprojecting DEM", 0, 0.8,
             "-co", "TILED=YES", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3", "-co", "BIGTIFF=YES");
