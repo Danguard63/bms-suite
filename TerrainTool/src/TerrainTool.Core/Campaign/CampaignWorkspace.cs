@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using TerrainTool.Core.Dds;
 using TerrainTool.Core.Project;
 using TerrainTool.Core.Theater;
@@ -67,10 +67,11 @@ public sealed class BmsTheater
         foreach (var raw in File.ReadAllLines(tdf))
         {
             string line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#')) continue;
+            // as BMS: '#' and '//' lines are comments, a key given twice takes the last line
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal)) continue;
             int sp = line.IndexOfAny(new[] { ' ', '\t' });
             if (sp < 0) continue;
-            kv.TryAdd(line[..sp].Trim(), line[(sp + 1)..].Trim());
+            kv[line[..sp].Trim()] = line[(sp + 1)..].Trim();
         }
         string D(string key, string def) => Path.GetFullPath(Path.Combine(dataDir, Norm(kv.TryGetValue(key, out var v) && v.Length > 0 ? v : def)));
         string terrain = D("terraindir", @"Terrdata\korea");

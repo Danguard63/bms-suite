@@ -780,6 +780,23 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("EF2000 DELTA or a Mideast theater using BMS's shared models not found: interchange shared models not checked");
 }
 
+// Theater .tdf read as BMS reads it: a key given twice takes the last line, '#' and '//' lines are skipped
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} tdf: {what}"); }
+  string dir = Path.Combine(Path.GetTempPath(), "tt_tdf_test"), tdf = Path.Combine(dir, "x.tdf");
+  Directory.CreateDirectory(dir);
+  File.WriteAllLines(tdf, new[] {
+    "name Test", "objectdir Add-On Test\\Terrdata\\objects", "3ddatadir Terrdata\\objects",
+    "//3ddatadir Add-On Wrong\\Terrdata\\objects", "# 3ddatadir Add-On Wrong2\\Terrdata\\objects",
+    "3DDataDir Add-On Test\\Terrdata\\objects" });
+  var t = TerrainTool.Core.Campaign.BmsTheater.Read(dir, tdf);
+  Expect($"3ddatadir given twice: the last one, as BMS ({t.ModelsDir})", t.ModelsDir.EndsWith(Path.Combine("Add-On Test", "Terrdata", "objects"), StringComparison.OrdinalIgnoreCase));
+  File.WriteAllLines(tdf, new[] { "name Test", "//3ddatadir Add-On Wrong\\Terrdata\\objects" });
+  t = TerrainTool.Core.Campaign.BmsTheater.Read(dir, tdf);
+  Expect($"a '//' line is a comment ({t.ModelsDir})", t.ModelsDir.EndsWith(Path.Combine("Terrdata", "objects"), StringComparison.OrdinalIgnoreCase) && !t.ModelsDir.Contains("Wrong"));
+  Directory.Delete(dir, true);
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }
