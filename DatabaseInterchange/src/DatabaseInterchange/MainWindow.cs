@@ -488,7 +488,7 @@ public sealed class MainWindow : Window
                     ($"{ToCheck(p)}", "to check", ToCheck(p) > 0), ($"{p.Blocking.Count}", "cannot be installed", p.Blocking.Count > 0));
             _eInstall.IsEnabled = _eCurrent != null && p.Blocking.Count == 0 && (p.Records.Count > 0 || p.Files.Count > 0);
             _eChoices.IsEnabled = _eCurrent != null && p.Conflicts.Count > 0;
-            _status.Text = p.Blocking.Count > 0 ? "Not installable: a chosen item would have no 3D model in the destination (see the top of the plan)."
+            _status.Text = p.Blocking.Count > 0 ? "Not installable: a chosen item would have no 3D model, or another one, in the destination (see the top of the plan)."
                          : _eInstall.IsEnabled ? "Plan ready: read it, then Install." : "Nothing to install.";
         }
         catch (Exception ex) { _eReport.Text = "Plan not made: " + ex; }

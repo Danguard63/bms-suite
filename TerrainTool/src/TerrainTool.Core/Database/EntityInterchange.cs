@@ -395,7 +395,12 @@ public static partial class Interchange
             if (ddir != null && (Norm(sdir) == Norm(ddir) || SameFolder(sdir, ddir))) { P.ReusedModels++; return P.ModelMap[g] = g; }
             if (SharedModels)
             {
-                if (ddir != null) P.Report.Add($"  model {g} ({forWhat}): {P.Dst.Name} has its own model {g} (BMS's shared models, never changed): it keeps that one and may look different");
+                if (ddir != null)
+                {
+                    P.Report.Add($"  model {g} ({forWhat}): {P.Dst.Name} has its own model {g} (BMS's shared models, never changed): it keeps that one and may look different");
+                    // the item the person chose would show another 3D model: not installed
+                    if (chosen) P.Blocking.Add($"{forWhat}: its 3D model {g} is another model in BMS's shared Terrdata\\objects\\Models\\{g}, which {P.Dst.Name} uses and which is never written, so it would look like that other model");
+                }
                 else
                 {
                     P.Problems.Add($"model {g} ({forWhat}): not in BMS's shared models used by {P.Dst.Name}, which are never changed: it will not be visible");

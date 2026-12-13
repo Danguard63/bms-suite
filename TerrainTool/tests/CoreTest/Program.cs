@@ -765,6 +765,21 @@ if (File.Exists(tvtCam)) {
   } else Console.WriteLine("BMS stock TEs not found: weather save not checked");
 }
 
+// Interchange into a theater that uses BMS's shared 3D models: a chosen item whose model number is another model there
+// is not installed (vrfgipjp, EF2000 DELTA -> US Southwest: the EF2000s showed the shared folder's models 110xx)
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} interchange shared models: {what}"); }
+  string efData = @"E:\BMS\downloads\ef2000_delta_v103\x\Data", bmsData = @"C:\Falcon BMS 4.38\Data";
+  var me = Directory.Exists(efData) ? TerrainTool.Core.Campaign.BmsTheater.List(bmsData).FirstOrDefault(t => t.Name.StartsWith("Mideast", StringComparison.Ordinal)) : null;
+  if (me != null && File.Exists(Path.Combine(bmsData, @"Terrdata\objects\Models\1452\Parent.dat"))) {
+    var es = TerrainTool.Core.Campaign.BmsTheater.List(efData).First();
+    // METEOR (CT 2273) is model 1452 in EF2000 DELTA, and BMS's shared model 1452 is another one
+    var pl = TerrainTool.Core.Database.Interchange.MakeEntities(es, me, bmsData, new List<int> { 2273 }, copySim: true);
+    Expect($"METEOR into {me.Name}: blocked, its model 1452 is another model in BMS's shared folder ({string.Join(" | ", pl.Blocking).Trim()})",
+      pl.Blocking.Any(b => b.Contains("1452")));
+  } else Console.WriteLine("EF2000 DELTA or a Mideast theater using BMS's shared models not found: interchange shared models not checked");
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }
