@@ -76,6 +76,16 @@ public static class DataSources
                 Folder = @"Sources\DEM\COP90", Extensions = new[] { ".tif" }, Step = "Heightmap (test)",
                 ApproxSize = "~1 GB",
                 Plan = c => DegreeTiles(c, 1, 1).Select(t => CopDem(t.Lat, t.Lon, 90)).ToList() },
+        new() { Name = "USGS 3DEP 1/3 arc-second", Purpose = "10 m bare-earth heights, United States only → heightmap with 'USGS 3DEP first'",
+                Url = "https://www.usgs.gov/3d-elevation-program", Login = "No",
+                Folder = @"Sources\DEM\USGS13", Extensions = new[] { ".tif" }, Step = "Heightmap",
+                ApproxSize = "~200–400 MB per 1° cell (100+ GB for a 2048 km theater)",
+                Plan = c => DegreeTiles(c, 1, 1).Select(t => Usgs(t.Lat, t.Lon, true)).ToList() },
+        new() { Name = "USGS 3DEP 1 arc-second", Purpose = "30 m bare-earth heights, United States plus border areas of Canada and Mexico → fills where 1/3 arc-second has no data",
+                Url = "https://www.usgs.gov/3d-elevation-program", Login = "No",
+                Folder = @"Sources\DEM\USGS1", Extensions = new[] { ".tif" }, Step = "Heightmap",
+                ApproxSize = "~15–50 MB per 1° cell",
+                Plan = c => DegreeTiles(c, 1, 1).Select(t => Usgs(t.Lat, t.Lon, false)).ToList() },
         new() { Name = "OSM water polygons", Purpose = "Sea (value 45)",
                 Url = "https://osmdata.openstreetmap.de/data/water-polygons.html", Login = "No",
                 Folder = @"Sources\Water\Sea", Extensions = new[] { ".zip", ".shp" }, Step = "Watermap",
@@ -201,6 +211,20 @@ public static class DataSources
             Url = $"https://{bucket}.s3.amazonaws.com/{name}/{name}.tif",
             RelPath = $@"Sources\DEM\COP{res}\{name}.tif",
             MayNotExist = true, // tile interamente in mare: non esiste
+        };
+    }
+
+    /// <summary>USGS 3DEP tile from the public bucket of The National Map (no login). Cells with no US data don't exist (404).</summary>
+    public static DownloadItem Usgs(int lat, int lon, bool thirdArcSecond)
+    {
+        string name = TerrainTool.Core.Geo.DemTiles.UsgsName(lat, lon, thirdArcSecond);
+        string res = thirdArcSecond ? "13" : "1";
+        string tile = name[(name.IndexOf('_', 5) + 1)..]; // n37w122
+        return new DownloadItem
+        {
+            Url = $"https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/{res}/TIFF/current/{tile}/{name}.tif",
+            RelPath = $@"Sources\DEM\USGS{res}\{name}.tif",
+            MayNotExist = true,
         };
     }
 

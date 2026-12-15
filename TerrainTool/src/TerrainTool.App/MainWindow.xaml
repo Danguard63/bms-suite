@@ -267,9 +267,10 @@
                                       Checked="OnPhotoFillChanged" Unchecked="OnPhotoFillChanged"
                                       ToolTip="Where the chosen year has no imagery on land (black), take it from the other EOX years (more downloads). Open sea is never filled when the Watermap step has been run. Off: black parts stay black" />
                             <ComboBox x:Name="DemSourceCombo" Width="190" Margin="0,0,10,0" SelectionChanged="OnDemSourceChanged"
-                                      ToolTip="Heightmap step: which 30 m DEM to use first. The other one fills the 1-degree cells the first doesn't have (Sources\DEM\COP30 / COP90 / ALOS). Both are surface models (forests and buildings included): Copernicus comes from radar, ALOS from optical stereo. Run the Heightmap step again after changing it.">
+                                      ToolTip="Heightmap step: which DEM to use first. Copernicus / ALOS: 30 m, the other one fills the 1-degree cells the first doesn't have (Sources\DEM\COP30 / COP90 / ALOS); both are surface models (forests and buildings included), Copernicus from radar, ALOS from optical stereo. USGS 3DEP (United States): bare-earth heights, 1/3 arc-second (10 m, Sources\DEM\USGS13) where it has data, then 1 arc-second (30 m, also border areas of Canada and Mexico, Sources\DEM\USGS1), then Copernicus/ALOS everywhere else; slower, as the mosaic is read at 10 m. Run the Heightmap step again after changing it.">
                                 <ComboBoxItem Content="Heightmap: Copernicus first" Tag="cop" />
                                 <ComboBoxItem Content="Heightmap: ALOS first" Tag="alos" />
+                                <ComboBoxItem Content="Heightmap: USGS 3DEP first (US)" Tag="usgs" />
                             </ComboBox>
                             <CheckBox x:Name="DemSharpenCheck" Content="Sharpen heightmap" VerticalAlignment="Center" Margin="0,0,10,0"
                                       Checked="OnDemSharpenChanged" Unchecked="OnDemSharpenChanged"

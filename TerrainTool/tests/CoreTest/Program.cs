@@ -818,6 +818,28 @@ if (File.Exists(tvtCam)) {
     TerrainTool.Core.Geo.DemTiles.Cell("Copernicus_DSM_COG_10_S12_00_W077_00_DEM.tif") == TerrainTool.Core.Geo.DemTiles.Cell("ALPSMLC30_S012W077_DSM.tif"));
 }
 
+// USGS 3DEP: tiles named after their NORTH-west corner, 1" under 1/3" in the mosaic
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} usgs 3dep: {what}"); }
+  var t13 = TerrainTool.Core.Data.DataSources.Usgs(36, -122, true);
+  Expect($"cell 36-37 N, 122-121 W is n37w122 (1/3\"): {t13.Url}",
+    t13.Url == "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n37w122/USGS_13_n37w122.tif"
+    && t13.RelPath == @"Sources\DEM\USGS13\USGS_13_n37w122.tif" && t13.MayNotExist);
+  var t1 = TerrainTool.Core.Data.DataSources.Usgs(31, -116, false);
+  Expect($"Baja California cell 31-32 N is n32w116 (1\"): {t1.Url}",
+    t1.Url == "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/n32w116/USGS_1_n32w116.tif"
+    && t1.RelPath == @"Sources\DEM\USGS1\USGS_1_n32w116.tif");
+  Expect("east and south cells: n14e144, s15w171",
+    TerrainTool.Core.Geo.DemTiles.UsgsName(13, 144, false) == "USGS_1_n14e144" && TerrainTool.Core.Geo.DemTiles.UsgsName(-16, -171, true) == "USGS_13_s15w171");
+  var layers = TerrainTool.Core.Geo.DemTiles.UsgsLayers(
+    new[] { @"S\USGS1\USGS_1_n37w122.tif", @"S\USGS1\USGS_1_n32w116.tif", @"S\USGS1\notes.tif" },
+    new[] { @"S\USGS13\USGS_13_n37w122.tif" });
+  Expect($"1\" layers first, 1/3\" last so it wins; other files ignored ({string.Join(" ", layers.Select(Path.GetFileName))})",
+    layers.Count == 3 && TerrainTool.Core.Geo.DemTiles.IsUsgsThird(layers[2]) && !layers.Take(2).Any(TerrainTool.Core.Geo.DemTiles.IsUsgsThird));
+  Expect("a USGS tile is not an ALOS or Copernicus tile",
+    !TerrainTool.Core.Geo.DemTiles.IsAlosHeight(layers[0]) && TerrainTool.Core.Geo.DemTiles.IsUsgs(layers[0]) && !TerrainTool.Core.Geo.DemTiles.IsUsgs("Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif"));
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }

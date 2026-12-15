@@ -114,7 +114,7 @@ public sealed class HeightmapStep : ProcessingStep
 {
     public override string Id => "heightmap";
     public override string Name => "Heightmap (DEM)";
-    public override string Description => "Copernicus or ALOS DEM → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
+    public override string Description => "Copernicus, ALOS or USGS 3DEP DEM → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
 
     /// <summary>
     /// 1-degree tiles: Copernicus GLO-30 (GLO-90 where GLO-30 isn't published, e.g. Armenia and Azerbaijan) or ALOS AW3D30 first,
@@ -124,18 +124,44 @@ public sealed class HeightmapStep : ProcessingStep
         ctx.SourceFiles(@"Sources\DEM\COP30", "*.tif"), ctx.SourceFiles(@"Sources\DEM\COP90", "*.tif"),
         ctx.SourceFiles(@"Sources\DEM\ALOS", "*.tif"), ctx.Project.DemAlosFirst);
 
-    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 ? "DEM tiles (Copernicus GLO-30/GLO-90 or ALOS AW3D30)" : null;
+    /// <summary>USGS 3DEP layers (1 arc-second, then 1/3 arc-second on top) when 'USGS 3DEP first' is chosen.</summary>
+    private static List<string> UsgsTiles(GisContext ctx) => ctx.Project.DemUsgsFirst
+        ? TerrainTool.Core.Geo.DemTiles.UsgsLayers(ctx.SourceFiles(@"Sources\DEM\USGS1", "*.tif"), ctx.SourceFiles(@"Sources\DEM\USGS13", "*.tif"))
+        : new List<string>();
+
+    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 && UsgsTiles(ctx).Count == 0
+        ? "DEM tiles (Copernicus GLO-30/GLO-90, ALOS AW3D30 or USGS 3DEP)" : null;
 
     public override StepResult Run(GisContext ctx, IProgress<StepProgress> p)
     {
         var res = new StepResult();
         var tiles = Tiles(ctx);
+        var usgs = UsgsTiles(ctx);
         int n90 = tiles.Count(f => f.Contains("COG_30")), nAlos = tiles.Count(TerrainTool.Core.Geo.DemTiles.IsAlosHeight);
         int n30 = tiles.Count - n90 - nAlos;
-        ctx.Log?.Report($"  {tiles.Count} DEM tiles, {(ctx.Project.DemAlosFirst ? "ALOS first" : "Copernicus first")}: {nAlos} ALOS AW3D30, {n30} Copernicus GLO-30, {n90} GLO-90");
-        res.Notes.Add($"Source: {(ctx.Project.DemAlosFirst ? "ALOS AW3D30 first" : "Copernicus first")} ({nAlos} ALOS, {n30} GLO-30, {n90} GLO-90 tiles)");
+        int u13 = usgs.Count(TerrainTool.Core.Geo.DemTiles.IsUsgsThird), u1 = usgs.Count - u13;
+        string order = (ctx.Project.DemUsgsFirst ? "USGS 3DEP first, then " : "") + (ctx.Project.DemAlosFirst ? "ALOS" : "Copernicus");
+        string usgsCount = ctx.Project.DemUsgsFirst ? $"{u13} USGS 1/3\", {u1} USGS 1\", " : "";
+        ctx.Log?.Report($"  {tiles.Count + usgs.Count} DEM tiles, {order} first: {usgsCount}{nAlos} ALOS AW3D30, {n30} Copernicus GLO-30, {n90} GLO-90");
+        res.Notes.Add($"Source: {order} first ({usgsCount}{nAlos} ALOS, {n30} GLO-30, {n90} GLO-90 tiles)");
+        if (ctx.Project.DemUsgsFirst && usgs.Count == 0)
+            res.Notes.Add(@"USGS 3DEP first was chosen but Sources\DEM\USGS13 and USGS1 have no tiles: Copernicus/ALOS only");
         // ALOS marks the few cells it has no height for with -9999: left out of the average instead of pulling it down
-        string vrt = ctx.BuildVrt(tiles, "dem", p, "Building DEM mosaic", "-srcnodata", "-9999", "-vrtnodata", "-9999");
+        string vrt;
+        if (usgs.Count == 0)
+            vrt = ctx.BuildVrt(tiles, "dem", p, "Building DEM mosaic", "-srcnodata", "-9999", "-vrtnodata", "-9999");
+        else
+        {
+            // USGS tiles declare their own no-data (-999999): kept per file, so the empty part of a 1/3" tile over Canada or
+            // Mexico falls through to the 1" tile, then to Copernicus/ALOS. Highest resolution keeps the 10 m detail.
+            var layers = new List<string>();
+            if (tiles.Count > 0)
+                layers.Add(ctx.BuildVrt(tiles, "dem_base", p, "Building DEM mosaic", "-srcnodata", "-9999", "-vrtnodata", "-9999"));
+            layers.Add(ctx.BuildVrt(usgs, "dem_usgs", p, "Building USGS 3DEP mosaic", "-resolution", "highest", "-vrtnodata", "-9999"));
+            // USGS is NAD83, Copernicus/ALOS WGS84: about 1 m apart, far below a theater pixel
+            vrt = ctx.BuildVrt(layers, "dem", p, "Combining DEM mosaics", "-srcnodata", "-9999", "-vrtnodata", "-9999",
+                "-resolution", "highest", "-allow_projection_difference");
+        }
         string tmp = ctx.Work($"dem_m_{ctx.N}.tif");
         int pad = ctx.WarpToTheater(vrt, tmp, ctx.Size, "average", "Float32", "GTiff", p, "Reprojecting DEM", 0, 0.8,
             "-co", "TILED=YES", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3", "-co", "BIGTIFF=YES");

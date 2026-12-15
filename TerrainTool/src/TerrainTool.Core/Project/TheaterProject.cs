@@ -40,6 +40,8 @@ public sealed class TheaterProject
     public bool DemSharpen { get; set; }
     /// <summary>Heightmap step: ALOS AW3D30 tiles first, Copernicus only for the cells ALOS doesn't have (false = Copernicus first).</summary>
     public bool DemAlosFirst { get; set; }
+    /// <summary>Heightmap step: USGS 3DEP (1/3 arc-second, then 1 arc-second) on top, Copernicus/ALOS where USGS has no data.</summary>
+    public bool DemUsgsFirst { get; set; }
     /// <summary>Cartella di uscita scelta in Terrain Builder (vuota = Output\TB_Output del progetto).</summary>
     public string TbOutputFolder { get; set; } = "";
     /// <summary>Uscita della modalita' Water DEM rifatta nel tool (Output\WaterDem).</summary>

@@ -4,7 +4,7 @@ namespace TerrainTool.Core.Geo;
 
 /// <summary>
 /// Choice of the 1-degree DEM tiles for the Heightmap step: Copernicus (GLO-30, then GLO-90) or ALOS AW3D30 first,
-/// the other filling the cells the first doesn't have.
+/// the other filling the cells the first doesn't have; optionally USGS 3DEP on top of them (United States).
 /// </summary>
 public static class DemTiles
 {
@@ -41,4 +41,26 @@ public static class DemTiles
         }
         return res;
     }
+
+    /// <summary>
+    /// USGS 3DEP 1-degree tile name for the cell whose south-west corner is (lat, lon): USGS_13_n37w122 (1/3 arc-second,
+    /// ~10 m, United States only) or USGS_1_n37w122 (1 arc-second, ~30 m, also the border areas of Canada and Mexico).
+    /// USGS names a tile after its NORTH-west corner, so n37w122 covers 36-37 N, 122-121 W.
+    /// </summary>
+    public static string UsgsName(int lat, int lon, bool thirdArcSecond)
+    {
+        int n = lat + 1;
+        return $"USGS_{(thirdArcSecond ? "13" : "1")}_{(n >= 0 ? "n" : "s")}{Math.Abs(n):00}{(lon >= 0 ? "e" : "w")}{Math.Abs(lon):000}";
+    }
+
+    public static bool IsUsgs(string file) => Path.GetFileName(file).StartsWith("USGS_", StringComparison.OrdinalIgnoreCase);
+    public static bool IsUsgsThird(string file) => Path.GetFileName(file).StartsWith("USGS_13_", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// USGS layers in mosaic order: 1 arc-second first, 1/3 arc-second after it, so the finer one wins where it has data.
+    /// Unlike Copernicus/ALOS the cells are not exclusive: a 1/3 arc-second tile on the border is empty (no data) over
+    /// Canada or Mexico, and those pixels must fall through to the 1 arc-second tile, then to Copernicus.
+    /// </summary>
+    public static List<string> UsgsLayers(IEnumerable<string> oneArcSecond, IEnumerable<string> thirdArcSecond) =>
+        oneArcSecond.Where(f => IsUsgs(f) && !IsUsgsThird(f)).Concat(thirdArcSecond.Where(IsUsgsThird)).ToList();
 }

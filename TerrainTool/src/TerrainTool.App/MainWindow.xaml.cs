@@ -222,7 +222,7 @@ public partial class MainWindow : Window
         if (PhotoYearCombo.SelectedItem == null) PhotoYearCombo.SelectedIndex = 0;
         PhotoFillCheck.IsChecked = _project.PhotorealFillGaps;
         DemSharpenCheck.IsChecked = _project.DemSharpen;
-        DemSourceCombo.SelectedIndex = _project.DemAlosFirst ? 1 : 0;
+        DemSourceCombo.SelectedIndex = _project.DemUsgsFirst ? 2 : _project.DemAlosFirst ? 1 : 0;
         Title = $"BMS New Terrain Tool — {t.Name}";
         _loading = false;
         Recalculate();
@@ -457,12 +457,14 @@ public partial class MainWindow : Window
     private void OnDemSourceChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
-        bool alos = DemSourceCombo.SelectedIndex == 1;
-        if (alos == _project.DemAlosFirst) return;
+        bool alos = DemSourceCombo.SelectedIndex == 1, usgs = DemSourceCombo.SelectedIndex == 2;
+        if (alos == _project.DemAlosFirst && usgs == _project.DemUsgsFirst) return;
         _project.DemAlosFirst = alos;
+        _project.DemUsgsFirst = usgs;
         SaveProject();
-        Log(alos ? "Heightmap: ALOS AW3D30 first (Sources\\DEM\\ALOS), Copernicus for the cells ALOS doesn't have (run the Heightmap step again)"
-                 : "Heightmap: Copernicus first, ALOS only for the cells Copernicus doesn't have (run the Heightmap step again)");
+        Log(usgs ? "Heightmap: USGS 3DEP first (Sources\\DEM\\USGS13 at 10 m, then USGS1 at 30 m), Copernicus where USGS has no data (run the Heightmap step again)"
+            : alos ? "Heightmap: ALOS AW3D30 first (Sources\\DEM\\ALOS), Copernicus for the cells ALOS doesn't have (run the Heightmap step again)"
+                   : "Heightmap: Copernicus first, ALOS only for the cells Copernicus doesn't have (run the Heightmap step again)");
     }
 
     private void OnDemSharpenChanged(object sender, RoutedEventArgs e)
