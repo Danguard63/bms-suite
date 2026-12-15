@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -29,6 +29,7 @@ public sealed class MainWindow : Window
     private readonly Button _osm = Small("Real runways from OpenStreetMap", "Theater conversion: for the airbases without real runway data (not in OurAirports) asks OpenStreetMap for their runways (airbase_targets.csv). Close the objective editor first.");
     private readonly Button _bridges = Small("Optimize bridges…", "Theater conversion: bridges on the real rivers and roads");
     private readonly Button _coastal = Small("Review coastal moves…", "Theater conversion: objectives that Run Objects moves out of the water");
+    private readonly Button _oldGrid = Small("Old grid from airbases…", "Theater conversion: when the old add-on's objectives come out shifted on the new terrain, works out the old theater's grid from its airbases and the real runways, so Run Objects puts them all back in place");
 
     private readonly Button _build = Big("Run Objects", "");
     private readonly Button _cancel = Small("Cancel", "");
@@ -74,7 +75,7 @@ public sealed class MainWindow : Window
             Child = new StackPanel { Children = { new TextBlock { Text = "Next step", FontWeight = FontWeights.SemiBold }, _next } },
         };
 
-        foreach (var b in new[] { _osm, _bridges, _coastal }) _convTools.Children.Add(b);
+        foreach (var b in new[] { _osm, _bridges, _coastal, _oldGrid }) _convTools.Children.Add(b);
         var step1 = Step("1 · Edit objectives", "Edits are saved in the work folder, BMS is not touched.",
             new StackPanel { Orientation = Orientation.Horizontal, Children = { _editor, _fly } }, _convTools);
         var step2 = Step("2 · Build objects", "", new StackPanel { Orientation = Orientation.Horizontal, Children = { _build, _cancel } }, _bar, _buildInfo);
@@ -101,6 +102,7 @@ public sealed class MainWindow : Window
         _osm.Click += async (_, _) => await OsmAsync();
         _bridges.Click += (_, _) => OpenBridges();
         _coastal.Click += (_, _) => OpenCoastal();
+        _oldGrid.Click += (_, _) => OpenOldGrid();
         _build.Click += async (_, _) => await BuildAsync();
         _cancel.Click += (_, _) => _cts?.Cancel();
         _install.Click += async (_, _) => await InstallAsync();
@@ -230,7 +232,7 @@ public sealed class MainWindow : Window
         }
         _convTools.Visibility = Visibility.Visible;
         // teatro installato: dei lavori della conversione resta solo Optimize bridges (con le scelte fatte a mano)
-        _osm.Visibility = _coastal.Visibility = Installed ? Visibility.Collapsed : Visibility.Visible;
+        _osm.Visibility = _coastal.Visibility = _oldGrid.Visibility = Installed ? Visibility.Collapsed : Visibility.Visible;
         _bridges.ToolTip = Installed ? "Bridges of this theater on its water: which have no water under them, which are off the river, which have pieces at different heights. Nothing changes unless you choose it."
                                      : "Theater conversion: bridges on the real rivers and roads";
         SetEnabled(true);
@@ -240,7 +242,7 @@ public sealed class MainWindow : Window
     private void SetEnabled(bool on)
     {
         bool idle = on && _cts == null;
-        foreach (var b in new[] { _editor, _fly, _osm, _bridges, _coastal, _campaign }) b.IsEnabled = idle;
+        foreach (var b in new[] { _editor, _fly, _osm, _bridges, _coastal, _oldGrid, _campaign }) b.IsEnabled = idle;
         _build.IsEnabled = idle;
         _install.IsEnabled = idle;
         _restore.IsEnabled = idle && Installed;
@@ -478,6 +480,16 @@ public sealed class MainWindow : Window
         Cursor = System.Windows.Input.Cursors.Wait;
         try { new CoastalWindow(_p) { Owner = this, RunObjects = async () => { await RunObjectsAsync(); } }.Show(); }
         catch (Exception ex) { MessageBox.Show(this, "Review coastal moves not opened: " + ex.Message, Title); }
+        finally { Cursor = null; }
+    }
+
+    private void OpenOldGrid()
+    {
+        if (_p == null || Installed) return;
+        if (OwnedWindows.OfType<ObjectiveEditorWindow>().Any()) { MessageBox.Show(this, "Close the objective editor first (the objectives move when the old grid changes).", Title); return; }
+        Cursor = System.Windows.Input.Cursors.Wait;
+        try { new OldGridWindow(_p, _projectFile) { Owner = this, RunObjects = async () => { await RunObjectsAsync(); } }.Show(); }
+        catch (Exception ex) { MessageBox.Show(this, "Old grid from airbases not opened: " + ex.Message, Title); }
         finally { Cursor = null; }
     }
 

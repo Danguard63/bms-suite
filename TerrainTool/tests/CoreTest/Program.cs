@@ -818,6 +818,41 @@ if (File.Exists(tvtCam)) {
     TerrainTool.Core.Geo.DemTiles.Cell("Copernicus_DSM_COG_10_S12_00_W077_00_DEM.tif") == TerrainTool.Core.Geo.DemTiles.Cell("ALPSMLC30_S012W077_DSM.tif"));
 }
 
+// Old grid from airbases: an old grid that is an exact affine of the base TM is recovered; a bent one fits with degree 2;
+// the way back (what Run Objects uses) agrees with the way forward
+{
+  void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} old grid fit: {what}"); }
+  double cLat = 36.0, cLon = -5.5;
+  var tm = new TerrainTool.Core.Geo.TransverseMercator(cLon, 1.0); double n0 = tm.Forward(cLat, cLon).Y;
+  var rnd = new Random(7);
+  List<TerrainTool.Core.Theater.SourceGridFit.Pair> Make(Func<double, double, (double X, double Y)> old) => Enumerable.Range(0, 14).Select(k =>
+  {
+    double la = cLat + rnd.NextDouble() * 4 - 2, lo = cLon + rnd.NextDouble() * 4 - 2;
+    var (e, n) = tm.Forward(la, lo); var (x, y) = old(e, n - n0);
+    return new TerrainTool.Core.Theater.SourceGridFit.Pair(k, "b" + k, y / 0.3048, x / 0.3048, la, lo, "test", true);
+  }).ToList();
+  // shift 7.3 km east, -2.1 km north, turned 0.4 degrees, scale 1.002
+  double a = 0.4 * Math.PI / 180, sc = 1.002;
+  var affine = Make((e, n) => (sc * (e * Math.Cos(a) - n * Math.Sin(a)) + 512000 + 7300, sc * (e * Math.Sin(a) + n * Math.Cos(a)) + 512000 - 2100));
+  var r1 = TerrainTool.Core.Theater.SourceGridFit.Fit(affine, 1, cLat, cLon);
+  Expect($"affine old grid recovered: miss {r1.RmsM:0.000} m, scale {r1.ScaleEast:0.00000}, turn {r1.RotationDeg:0.0000}°",
+    r1.RmsM < 0.01 && Math.Abs(r1.ScaleEast - sc) < 1e-6 && Math.Abs(r1.RotationDeg - 0.4) < 1e-4);
+  var ogCfg = new TerrainTool.Core.Theater.TheaterConfig { SizeKm = 1024, CenterLat = cLat, CenterLon = cLon, SourceGeoref = r1.Warp };
+  var ogGrid = ogCfg.CreateGrid();
+  double worst = affine.Max(q => { var (nf, ef) = ogGrid.FromSourceFt(q.OldNorthFt, q.OldEastFt); var (e, n) = ogGrid.ToTheater(q.Lat, q.Lon); return Math.Sqrt(Math.Pow(nf * 0.3048 - n, 2) + Math.Pow(ef * 0.3048 - e, 2)); });
+  Expect($"Run Objects path (FromSourceFt) puts the old airbases on the real ones: worst {worst:0.00} m", worst < 1);
+  var bent = Make((e, n) => (e + 512000 + 3e-7 * e * n, n + 512000 + 2e-7 * e * e));
+  var b1 = TerrainTool.Core.Theater.SourceGridFit.Fit(bent, 1, cLat, cLon);
+  var b2 = TerrainTool.Core.Theater.SourceGridFit.Fit(bent, 2, cLat, cLon);
+  Expect($"bent old grid: degree 2 fits ({b2.RmsM:0.0} m), degree 1 does not ({b1.RmsM:0} m)", b2.RmsM < 1 && b1.RmsM > 100);
+  ogCfg.SourceGeoref = b2.Warp; ogGrid = ogCfg.CreateGrid();
+  worst = bent.Max(q => { var (nf, ef) = ogGrid.FromSourceFt(q.OldNorthFt, q.OldEastFt); var (e, n) = ogGrid.ToTheater(q.Lat, q.Lon); return Math.Sqrt(Math.Pow(nf * 0.3048 - n, 2) + Math.Pow(ef * 0.3048 - e, 2)); });
+  Expect($"degree 2 way back agrees with the way forward: worst {worst:0.0} m", worst < 30);
+  bool threw = false;
+  try { TerrainTool.Core.Theater.SourceGridFit.Fit(affine.Take(2).ToList(), 1, cLat, cLon); } catch (InvalidOperationException) { threw = true; }
+  Expect("two airbases are not enough for degree 1", threw);
+}
+
 // USGS 3DEP: tiles named after their NORTH-west corner, 1" under 1/3" in the mosaic
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} usgs 3dep: {what}"); }
