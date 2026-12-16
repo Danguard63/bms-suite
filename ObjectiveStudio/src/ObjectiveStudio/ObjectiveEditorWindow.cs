@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -224,6 +224,7 @@ public sealed class ObjectiveEditorWindow : Window
             ShowInfo();
         };
         _map.Edited += _ => ShowInfo();
+        _map.ListChanged += () => { _view.Refresh(); ShowInfo(); };
         _map.TreeLoaded += () => { ShowInfo(); if (_search.Text.Trim().Equals("blocked", StringComparison.OrdinalIgnoreCase)) _view.Refresh(); };
         _map.HoverText += t => _status.Text = t;
         _junction.Click += (_, _) => OnJunction();

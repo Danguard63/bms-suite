@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -258,6 +258,19 @@ public sealed partial class ObjectsJob : TextureJob
             notes.Add($"Old add-on positions carried over to the standard projection: {objs.Count} objectives (largest shift {far:0.0} km)"
                       + (kept > 0 ? $", {kept} left where they were (they would fall outside the theater: placeholders on the old grid's edge)" : ""));
         }
+        // new airbases made in the objective editor (network_edits.json): copies of an old airbase's layout at a new place,
+        // already on the new grid; from here on handled like the old add-on's airbases, always with a layout of their own
+        var newIds = new HashSet<int>();
+        foreach (var a in TerrainTool.Core.Campaign.NetworkEdits.Load(TerrainTool.Core.Campaign.NetworkEdits.PathFor(c.Project)).Added.Where(a => a.Airbase))
+        {
+            if (objs.Any(o => o.Id == a.CampId)) continue;
+            if (objs.FirstOrDefault(o => o.Id == a.TemplateCampId) is not { } t) { notes.Add($"New airbase {a.Name} ({a.CampId}): the airbase it copies ({a.TemplateCampId}) is not in the old add-on, left out"); continue; }
+            var no = new CampObj(a.CampId, a.Name, t.Ocd, a.Heading, a.NorthFt, a.EastFt);
+            objs.Add(no);
+            orig[a.CampId] = no;
+            newIds.Add(a.CampId);
+        }
+        if (newIds.Count > 0) notes.Add($"New airbases from the objective editor: {newIds.Count} ({string.Join(", ", objs.Where(o => newIds.Contains(o.Id)).Select(o => o.Name))})");
         _bake.Clear();
         _bridgeTld.Clear();
         _bridgeShift.Clear();
@@ -294,7 +307,7 @@ public sealed partial class ObjectsJob : TextureJob
             if (edits.Count > 0) notes.Add($"Objective editor (objective_edits.csv): {edits.Count} edits, {manual} positions/headings applied, {editJunctions.Count} junctions");
             // ogni base spostata che condivide la disposizione con altri obiettivi riceve una sua copia (OCD + voce CT),
             // cosi' numeri di pista e ritocchi di una base non cambiano le altre
-            var newType = CloneSharedLayouts(objs, objs.Where(o => before[o.Id] != o && !removed.ContainsKey(o.Id) && ocdType.GetValueOrDefault(o.Ocd) is 1 or 2)
+            var newType = CloneSharedLayouts(objs, objs.Where(o => (before[o.Id] != o || newIds.Contains(o.Id)) && !removed.ContainsKey(o.Id) && ocdType.GetValueOrDefault(o.Ocd) is 1 or 2)
                 .Select(o => o.Id).ToHashSet(), dst, outOrd, notes);
             foreach (var kv in swapped) newType[kv.Key] = kv.Value.Ct;
             // disposizioni scelte a mano al posto di quella dell'obiettivo (layout_swaps.csv: ponte piu' lungo, porto → citta'...)
@@ -331,7 +344,7 @@ public sealed partial class ObjectsJob : TextureJob
             // obiettivi girati con una disposizione tutta loro: la rotazione si mette dentro la disposizione (BakeRotations, piu' avanti)
             // e nei file della campagna la direzione resta 0. Il Recon dell'interfaccia di BMS non applica bene la direzione
             // dell'obiettivo ai pezzi (posizioni sbagliate, tanto piu' quanto la base e' girata); il simulatore si'.
-            PlanBake(objs.Where(o => before[o.Id] != o).Select(o => o.Id).ToHashSet(), objs, removed, outOrd);
+            PlanBake(objs.Where(o => before[o.Id] != o || newIds.Contains(o.Id)).Select(o => o.Id).ToHashSet(), objs, removed, outOrd);
             double Hd(CampObj o) => _bake.ContainsKey(o.Id) ? 0 : o.Heading;
             // Le modifiche che riguardano la campagna (CampObjData.XML, .cam, modello del TE, stations+ils.dat) non si scrivono qui:
             // vanno in Output\ObjectChanges.json e le applica il Campaign Editor ("Apply object changes").
@@ -339,7 +352,7 @@ public sealed partial class ObjectsJob : TextureJob
             foreach (var o in objs)
             {
                 var b = before[o.Id];
-                if (o == b && !srcGrid.Reprojects) continue;
+                if (o == b && !srcGrid.Reprojects && !newIds.Contains(o.Id)) continue;
                 var ob = orig.TryGetValue(o.Id, out var oo) ? oo : b;   // position in the campaign files (old grid when reprojecting)
                 changes.Objectives.Add(new TerrainTool.Core.Campaign.ObjectiveChange(o.Id, o.Ocd, o.Name != b.Name ? o.Name : null, Hd(o), o.X, o.Y, edits.ContainsKey(o.Id)));
                 changes.Moves.Add(removed.TryGetValue(o.Id, out int jct)
@@ -385,7 +398,8 @@ public sealed partial class ObjectsJob : TextureJob
             File.WriteAllText(Path.Combine(dst, "Airbases_relocation.csv"), relRep, new UTF8Encoding(false));
             notes.Add($@"Airbases moved to their real runways: {moved} (Campaign\CampObjData.XML, report Terrdata\{FolderName}\Airbases_relocation.csv)");
         }
-        else notes.Add("No airbase_targets.csv in the project folder: airbases stay where the old add-on put them");
+        else notes.Add("No airbase_targets.csv in the project folder: airbases stay where the old add-on put them" +
+                       (newIds.Count > 0 ? "; the new airbases keep the copied airbase's layout and the place and heading they were added with (edits in the objective editor need airbase_targets.csv)" : ""));
         int rwyNums = SetRunwayNumbers(outOrd, objs);
         if (rwyNums > 0) notes.Add($"Runway numbers (QFU) set on the generic runways and Korean bases: {rwyNums} landing directions (magnetic, variation {MagneticVariation:0.#}°E)");
         if (_swappedDirs.Count > 0) FixSwappedSigns(outOrd, objs, notes);

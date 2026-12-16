@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -336,6 +336,60 @@ public sealed class StationsCheck
     }
 
     /// <summary>Frequenza ILS libera (108.10-111.95, decimi dispari come gli ILS veri) non usata entro 50 NM.</summary>
+    // ───── free frequencies (not used within 50 NM) ─────
+
+    private IEnumerable<Station> Near(StationsFile f, CampObjective at) => f.Stations.Where(s => Objective(s.CampId) is { } o &&
+        Math.Sqrt(Math.Pow(o.X - at.X, 2) + Math.Pow(o.Y - at.Y, 2)) <= StationsFile.ConflictKm);
+
+    public int FreeUhf(StationsFile f, CampObjective at, params int[] alsoUsed)
+    {
+        var used = Near(f, at).SelectMany(s => new[] { s.Uhf, s.GroundUhf, s.ApproachUhf, s.OpsUhf, s.LsoUhf }).Concat(alsoUsed).ToHashSet();
+        for (int k = 250000; k < 399975; k += 25) if (!used.Contains(k) && k != 243000) return k;
+        return 0;
+    }
+
+    public int FreeVhf(StationsFile f, CampObjective at, params int[] alsoUsed)
+    {
+        var used = Near(f, at).SelectMany(s => new[] { s.Vhf, s.AtisVhf }).Concat(alsoUsed).ToHashSet();
+        for (int k = 118025; k < 136975; k += 25) if (!used.Contains(k) && k is not (121500 or 121700 or 121900 or 123450)) return k;
+        return 0;
+    }
+
+    /// <summary>
+    /// New stations+ils.dat line for an airbase: a free X TACAN channel 17-126, free UHF / VHF frequencies and one ILS per runway
+    /// strip (all not used within 50 NM); frags 0 (BMS then says no base name). Not added to the file.
+    /// </summary>
+    public Station NewStation(StationsFile f, CampObjective o)
+    {
+        var usedTcn = Near(f, o).Where(s => s.TcnRange > 0).Select(s => s.TcnChannel * 2 + (s.TcnBand == "Y" ? 1 : 0)).ToHashSet();
+        int ch = Enumerable.Range(17, 110).FirstOrDefault(c => !usedTcn.Contains(c * 2));   // canali X 17-126 (sotto i 17 di solito liberi per altro)
+        var s = new Station { CampId = o.CampId, TcnChannel = ch, TcnBand = "X", TcnCallsign = 32766, TcnRange = 50, TcnType = 1, Comment1 = "", Comment2 = o.Name };
+        s.Uhf = FreeUhf(f, o);
+        s.Vhf = FreeVhf(f, o);
+        s.GroundUhf = FreeUhf(f, o, s.Uhf);
+        s.ApproachUhf = FreeUhf(f, o, s.Uhf, s.GroundUhf);
+        s.OpsUhf = FreeUhf(f, o, s.Uhf, s.GroundUhf, s.ApproachUhf);
+        s.AtisVhf = FreeVhf(f, o, s.Vhf);
+        if (_db.ObjectiveType(o.Type) == 1 && HasLayout(o))
+        {
+            // un ILS per striscia (stessa frequenza sulle due estremita', come il Mideast)
+            var rw = Runways(o);
+            var perStrip = new Dictionary<int, int>();
+            for (int i = 0; i < Math.Min(4, rw.Count); i++)
+            {
+                if (!perStrip.TryGetValue(rw[i].Strip, out int fr))
+                {
+                    f.Stations.Add(s);                 // perche' FreeIls veda anche le frequenze appena date
+                    fr = FreeIls(f, o);
+                    f.Stations.Remove(s);
+                    perStrip[rw[i].Strip] = fr;
+                }
+                s.SetIls(i, fr);
+            }
+        }
+        return s;
+    }
+
     public int FreeIls(StationsFile f, CampObjective at)
     {
         var used = f.Stations.Select(s => (S: s, O: Objective(s.CampId))).Where(x => x.O != null &&

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using TerrainTool.Core.Dds;
 using TerrainTool.Core.Project;
@@ -29,6 +29,8 @@ public sealed class EdObjective
     public int OrigType { get; init; }
     /// <summary>C'era gia' una modifica salvata in objective_edits.csv.</summary>
     public bool HadEdit { get; set; }
+    /// <summary>A new airbase made in the objective editor (network_edits.json), not in the old add-on.</summary>
+    public bool IsNew { get; set; }
     /// <summary>Incrocio secondo objective_edits.csv al caricamento.</summary>
     public bool JunctionLoaded { get; set; }
 
@@ -60,7 +62,7 @@ public sealed class EdObjective
     public string TypeName => EditorData.TypeName(Type);
     public string State => Junction ? "→ junction" : Type0 == 15 && OrigType != 15 ? "removed (csv)" : SwapOcd >= 0 ? (SwapOcd != SwapOcd0 ? "→ Korea" : "Korea base")
         : RepChanged ? (RepOcd >= 0 ? "→ layout" : "layout back") : RepOcd >= 0 && !PiecesDirty && !(Math.Abs(X - X0) > 0.01 || Math.Abs(Y - Y0) > 0.01 || Math.Abs(Heading - H0) > 0.001) ? "new layout"
-        : PiecesDirty ? "pieces" : Changed ? "moved" : HadEdit ? (Pieces.Count + PointMoves.Count > 0 ? "edited, pieces" : "edited") : "";
+        : PiecesDirty ? "pieces" : Changed ? "moved" : HadEdit ? (Pieces.Count + PointMoves.Count > 0 ? "edited, pieces" : "edited") : IsNew ? "new airbase" : "";
     public double ShiftM => Math.Sqrt((X - X0) * (X - X0) + (Y - Y0) * (Y - Y0)) * 0.3048;
 
     // pista reale (airbase_targets.csv: OurAirports o OpenStreetMap) e pista principale come e' messa ora nell'editor
@@ -119,6 +121,8 @@ public sealed class EditorData
 
     public TheaterProject Project { get; }
     public List<EdObjective> Objectives { get; } = new();
+    /// <summary>CampIds of the new airbases made in the objective editor (network_edits.json).</summary>
+    public HashSet<int> NewAirbaseIds { get; } = new();
     public string CampObjSource { get; private set; } = "";
     public string ObjectsDir { get; }
     public string? ModelsDir { get; }
@@ -215,15 +219,10 @@ public sealed class EditorData
         if (File.Exists(oldCamp))
             foreach (Match m in Regex.Matches(File.ReadAllText(oldCamp), @"<CampObj CampId=""(\d+)"">.*?<OcdIndex>(\d+)</OcdIndex>", RegexOptions.Singleline))
                 orig[int.Parse(m.Groups[1].Value, Ci)] = int.Parse(m.Groups[2].Value, Ci);
-        foreach (Match m in Regex.Matches(File.ReadAllText(camp), @"<CampObj CampId=""(\d+)"">(.*?)</CampObj>", RegexOptions.Singleline))
+        void AddObjective(int id, int ocd, double x, double y, double h, string fileName, bool fromOldGrid, bool isNew)
         {
-            string b = m.Groups[2].Value;
-            string G(string t) { var x = Regex.Match(b, $"<{t}>(.*?)</{t}>"); return x.Success ? x.Groups[1].Value : ""; }
-            int id = int.Parse(m.Groups[1].Value, Ci);
-            int ocd = int.TryParse(G("OcdIndex"), NumberStyles.Integer, Ci, out var oc) ? oc : -1;
-            double x = D(G("PositionX")), y = D(G("PositionY")), h = D(G("Heading"));
             // old add-on in another grid (project on the standard projection): its positions carried over
-            if (srcGrid.Reprojects && string.Equals(camp, oldCampFile, StringComparison.OrdinalIgnoreCase)) (x, y) = srcGrid.FromSourceFt(x, y);
+            if (fromOldGrid) (x, y) = srcGrid.FromSourceFt(x, y);
             string? newName = null;
             bool stale = false;
             if (overlay != null && overlay.TryGetValue(id, out var chg))
@@ -237,11 +236,11 @@ public sealed class EditorData
             else if (overlay == null && !string.Equals(camp, oldCampFile, StringComparison.OrdinalIgnoreCase)
                      && shifts.TryGetValue(id, out var sh2) && sh2.Ocd == ocd) { x -= sh2.DN; y -= sh2.DE; }
             if (!stale && _baked.TryGetValue(id, out var bk) && bk.Ocd == ocd) h = ((h + bk.Heading) % 360 + 360) % 360;
-            string name = newName ?? System.Net.WebUtility.HtmlDecode(G("CampName")).Trim();
+            string name = newName ?? fileName;
             int type = _ocdType.GetValueOrDefault(ocd, -1);
             int oocd = orig.GetValueOrDefault(id, ocd);
             var o = new EdObjective { Id = id, Name = name, Name0 = name, Ocd = ocd, Ocd0 = ocd, Type = type, Type0 = type, X = x, X0 = x, Y = y, Y0 = y, Heading = h, H0 = h,
-                                      OrigOcd = oocd, OrigType = _ocdType.GetValueOrDefault(oocd, type) };
+                                      OrigOcd = oocd, OrigType = _ocdType.GetValueOrDefault(oocd, type), IsNew = isNew };
             if (edits.TryGetValue(id, out var e))
             {
                 o.HadEdit = true;
@@ -249,6 +248,29 @@ public sealed class EditorData
                 if (e.Junction) { o.Junction = o.JunctionLoaded = true; o.Type = 15; }
             }
             Objectives.Add(o);
+        }
+        foreach (Match m in Regex.Matches(File.ReadAllText(camp), @"<CampObj CampId=""(\d+)"">(.*?)</CampObj>", RegexOptions.Singleline))
+        {
+            string b = m.Groups[2].Value;
+            string G(string t) { var x = Regex.Match(b, $"<{t}>(.*?)</{t}>"); return x.Success ? x.Groups[1].Value : ""; }
+            int id = int.Parse(m.Groups[1].Value, Ci);
+            int ocd = int.TryParse(G("OcdIndex"), NumberStyles.Integer, Ci, out var oc) ? oc : -1;
+            AddObjective(id, ocd, D(G("PositionX")), D(G("PositionY")), D(G("Heading")), System.Net.WebUtility.HtmlDecode(G("CampName")).Trim(),
+                         srcGrid.Reprojects && string.Equals(camp, oldCampFile, StringComparison.OrdinalIgnoreCase), false);
+        }
+        // new airbases made here (network_edits.json) that the campaign files don't have yet: the copied airbase's layout at their place
+        if (!installed)
+        {
+            NewAirbaseIds.Clear();
+            foreach (var a in TerrainTool.Core.Campaign.NetworkEdits.Load(TerrainTool.Core.Campaign.NetworkEdits.PathFor(p)).Added.Where(a => a.Airbase))
+            {
+                NewAirbaseIds.Add(a.CampId);
+                if (Objectives.Any(o => o.Id == a.CampId)) { Objectives.First(o => o.Id == a.CampId).IsNew = true; continue; }
+                if (!orig.TryGetValue(a.TemplateCampId, out int tocd) && Objectives.FirstOrDefault(o => o.Id == a.TemplateCampId) is { } t) tocd = t.Ocd0;
+                if (tocd <= 0) { Warnings.Add($"New airbase {a.Name}: the airbase it copies ({a.TemplateCampId}) is not in this theater"); continue; }
+                orig[a.CampId] = tocd;
+                AddObjective(a.CampId, tocd, a.NorthFt, a.EastFt, a.Heading, a.Name, false, true);
+            }
         }
         foreach (var (id, list) in PieceEdits.Load(p.ProjectFolder))
             if (Objectives.FirstOrDefault(o => o.Id == id) is EdObjective po)
@@ -371,6 +393,40 @@ public sealed class EditorData
             o.SwapOcd0 = o.SwapOcd; o.SwapName0 = o.SwapName;
         }
         return old.Count;
+    }
+
+    /// <summary>
+    /// New airbase just added in the objective editor: the old add-on's layout of the airbase it copies, at its place and heading.
+    /// Null if that airbase is not in this theater.
+    /// </summary>
+    public EdObjective? AddNewAirbase(TerrainTool.Core.Campaign.AddedObjective a)
+    {
+        if (Objectives.FirstOrDefault(o => o.Id == a.TemplateCampId) is not { } t) return null;
+        int ocd = t.OrigOcd > 0 ? t.OrigOcd : t.Ocd0;
+        int type = _ocdType.GetValueOrDefault(ocd, t.Type0);
+        var o = new EdObjective { Id = a.CampId, Name = a.Name, Name0 = a.Name, Ocd = ocd, Ocd0 = ocd, Type = type, Type0 = type, X = a.NorthFt, X0 = a.NorthFt,
+                                  Y = a.EastFt, Y0 = a.EastFt, Heading = a.Heading, H0 = a.Heading, OrigOcd = ocd, OrigType = type, IsNew = true };
+        Objectives.Add(o);
+        NewAirbaseIds.Add(a.CampId);
+        UpdateRunway(o);
+        return o;
+    }
+
+    /// <summary>A new airbase taken away again: out of the list and of the saved edits (place, layout, pieces).</summary>
+    public void RemoveNewAirbase(int campId)
+    {
+        Objectives.RemoveAll(o => o.Id == campId);
+        NewAirbaseIds.Remove(campId);
+        var ed = ObjectiveEdits.Load(Project.ProjectFolder);
+        if (ed.Remove(campId)) ObjectiveEdits.Save(Project.ProjectFolder, ed.Values);
+        var sw = BaseSwaps.Load(Project.ProjectFolder);
+        if (sw.Remove(campId)) BaseSwaps.Save(Project.ProjectFolder, sw.Values);
+        if (File.Exists(LayoutSwaps.PathFor(Project.ProjectFolder)))
+            LayoutSwaps.Save(Project.ProjectFolder, LayoutSwaps.Load(Project.ProjectFolder).Values.Where(x => x.CampId != campId));
+        if (File.Exists(PieceEdits.PathFor(Project.ProjectFolder)))
+            PieceEdits.Save(Project.ProjectFolder, PieceEdits.Load(Project.ProjectFolder).Where(kv => kv.Key != campId).SelectMany(kv => kv.Value.Values));
+        if (File.Exists(PointEdits.PathFor(Project.ProjectFolder)))
+            PointEdits.Save(Project.ProjectFolder, PointEdits.Load(Project.ProjectFolder).Where(kv => kv.Key != campId).SelectMany(kv => kv.Value.Values));
     }
 
     /// <summary>Toglie la modifica salvata di un obiettivo (al prossimo Objects torna dove lo mette il tool).</summary>

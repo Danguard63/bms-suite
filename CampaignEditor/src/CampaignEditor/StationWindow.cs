@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -111,7 +111,7 @@ public sealed class StationWindow : Window
         B("Add", () =>
         {
             if ((objCombo.SelectedItem as ComboBoxItem)?.Tag is not CampObjective o) return;
-            var s = NewStation(o);
+            var s = _chk.NewStation(_f, o);
             _f.Stations.Add(s);
             Changed(); Fill(); FillMissing();
             _grid.SelectedItem = (_grid.ItemsSource as List<Row>)?.FirstOrDefault(r => r.S == s);
@@ -232,64 +232,14 @@ public sealed class StationWindow : Window
         _grid.SelectedItem = (_grid.ItemsSource as List<Row>)?.FirstOrDefault(x => x.S == r.S);
     }
 
-    // ───── frequenze libere (non usate entro 50 NM) ─────
-
-    private IEnumerable<Station> Near(CampObjective at) => _f.Stations.Where(s => _chk.Objective(s.CampId) is { } o &&
-        Math.Sqrt(Math.Pow(o.X - at.X, 2) + Math.Pow(o.Y - at.Y, 2)) <= StationsFile.ConflictKm);
-
-    private int FreeUhf(CampObjective at, params int[] alsoUsed)
-    {
-        var used = Near(at).SelectMany(s => new[] { s.Uhf, s.GroundUhf, s.ApproachUhf, s.OpsUhf, s.LsoUhf }).Concat(alsoUsed).ToHashSet();
-        for (int k = 250000; k < 399975; k += 25) if (!used.Contains(k) && k != 243000) return k;
-        return 0;
-    }
-
-    private int FreeVhf(CampObjective at, params int[] alsoUsed)
-    {
-        var used = Near(at).SelectMany(s => new[] { s.Vhf, s.AtisVhf }).Concat(alsoUsed).ToHashSet();
-        for (int k = 118025; k < 136975; k += 25) if (!used.Contains(k) && k is not (121500 or 121700 or 121900 or 123450)) return k;
-        return 0;
-    }
-
-    private Station NewStation(CampObjective o)
-    {
-        var usedTcn = Near(o).Where(s => s.TcnRange > 0).Select(s => s.TcnChannel * 2 + (s.TcnBand == "Y" ? 1 : 0)).ToHashSet();
-        int ch = Enumerable.Range(17, 110).FirstOrDefault(c => !usedTcn.Contains(c * 2));   // canali X 17-126 (sotto i 17 di solito liberi per altro)
-        var s = new Station { CampId = o.CampId, TcnChannel = ch, TcnBand = "X", TcnCallsign = 32766, TcnRange = 50, TcnType = 1, Comment1 = "", Comment2 = o.Name };
-        s.Uhf = FreeUhf(o);
-        s.Vhf = FreeVhf(o);
-        s.GroundUhf = FreeUhf(o, s.Uhf);
-        s.ApproachUhf = FreeUhf(o, s.Uhf, s.GroundUhf);
-        s.OpsUhf = FreeUhf(o, s.Uhf, s.GroundUhf, s.ApproachUhf);
-        s.AtisVhf = FreeVhf(o, s.Vhf);
-        if (_db.ObjectiveType(o.Type) == 1 && _chk.HasLayout(o))
-        {
-            // un ILS per striscia (stessa frequenza sulle due estremita', come il Mideast)
-            var rw = _chk.Runways(o);
-            var perStrip = new Dictionary<int, int>();
-            for (int i = 0; i < Math.Min(4, rw.Count); i++)
-            {
-                if (!perStrip.TryGetValue(rw[i].Strip, out int f))
-                {
-                    _f.Stations.Add(s);                 // perche' FreeIls veda anche le frequenze appena date
-                    f = _chk.FreeIls(_f, o);
-                    _f.Stations.Remove(s);
-                    perStrip[rw[i].Strip] = f;
-                }
-                s.SetIls(i, f);
-            }
-        }
-        return s;
-    }
-
     private void FillEmpty()
     {
         int n = 0;
         foreach (var s in _f.Stations)
         {
             if (_chk.Objective(s.CampId) is not { } o || _db.ObjectiveType(o.Type) != 1 || s.Uhf == 0) continue;
-            if (s.GroundUhf == 0) { s.GroundUhf = FreeUhf(o, s.Uhf, s.ApproachUhf); n++; }
-            if (s.ApproachUhf == 0) { s.ApproachUhf = FreeUhf(o, s.Uhf, s.GroundUhf); n++; }
+            if (s.GroundUhf == 0) { s.GroundUhf = _chk.FreeUhf(_f, o, s.Uhf, s.ApproachUhf); n++; }
+            if (s.ApproachUhf == 0) { s.ApproachUhf = _chk.FreeUhf(_f, o, s.Uhf, s.GroundUhf); n++; }
         }
         Changed(); Fill();
         MessageBox.Show(this, $"{n} ground / approach frequencies filled.", Title);

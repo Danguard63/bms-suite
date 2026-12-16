@@ -875,6 +875,56 @@ if (File.Exists(tvtCam)) {
     !TerrainTool.Core.Geo.DemTiles.IsAlosHeight(layers[0]) && TerrainTool.Core.Geo.DemTiles.IsUsgs(layers[0]) && !TerrainTool.Core.Geo.DemTiles.IsUsgs("Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif"));
 }
 
+// New airbase (Objective Studio "Add airbase"): a copy of an existing airbase with its own number, place, heading,
+// its own parent (a primary objective), the nearest objective's team, no links; a stations+ils.dat line with free channels
+{
+  string kte = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(bmsObjects)!)!, "Campaign", "Te_New_Nt.tac");
+  string kst = Path.Combine(Path.GetDirectoryName(kte)!, "stations+ils.dat");
+  if (File.Exists(kte) && File.Exists(kst))
+  {
+    void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} add airbase: {what}"); }
+    var adb = TerrainTool.Core.Campaign.CampaignDb.Load(new[] { bmsObjects });
+    var ad = TerrainTool.Core.Campaign.CampaignDoc.Load(kte, adb.ClassOf);
+    var tpl = ad.Objectives.First(o => adb.ObjectiveType(o.Type) == 1);
+    Console.WriteLine($"     template {tpl.Name} ({tpl.CampId}), parent {(tpl.Parent == tpl.Id ? "itself" : tpl.Parent.IsNull ? "none" : "another objective")}, {tpl.Links.Count} links");
+    // a spot 30 km south of the template, at sea or not: the team comes from the nearest objective
+    double n = tpl.SimNorth - 30000 * 3.2808, e = tpl.SimEast;
+    var nearest = ad.Objectives.OrderBy(o => Math.Pow(o.SimNorth - n, 2) + Math.Pow(o.SimEast - e, 2)).First();
+    var net = new TerrainTool.Core.Campaign.NetworkEdits();
+    int camp = ad.Objectives.Max(o => (int)o.CampId) + 1;
+    uint num = ad.Objectives.Max(o => o.Id.Num) + 1000;
+    net.Added.Add(new TerrainTool.Core.Campaign.AddedObjective(camp, num, "Test Field", tpl.CampId, n, e, Heading: 58.8, Airbase: true));
+    net.ApplyTo(ad);
+    var no = ad.Objectives.FirstOrDefault(o => o.CampId == camp);
+    Expect("record added with its own number and name", no != null && no.Id.Num == num && no.Name == "Test Field" && no.Type == tpl.Type);
+    if (no != null)
+    {
+      Expect($"heading 58.8 ({no.HeadingRad * 180 / Math.PI:0.0})", Math.Abs(no.HeadingRad * 180 / Math.PI - 58.8) < 0.01);
+      var wantParent = nearest.Parent.IsNull || nearest.Parent == nearest.Id ? nearest.Id : nearest.Parent;
+      Expect("parent (primary objective) of the nearest objective's group, not the copied airbase's", no.Parent == wantParent && (no.Parent != tpl.Parent || wantParent == tpl.Parent));
+      Expect($"team of the nearest objective {nearest.Name} ({nearest.Owner})", no.Owner == nearest.Owner);
+      Expect("no links yet", no.Links.Count == 0);
+      // written and read back
+      string tmp = Path.Combine(Path.GetTempPath(), "tt_addab.tac");
+      ad.Save(tmp);
+      var back = TerrainTool.Core.Campaign.CampaignDoc.Load(tmp, adb.ClassOf).Objectives.FirstOrDefault(o => o.CampId == camp);
+      Expect("saved and read back at its place", back != null && Math.Abs(back.SimNorth - n) < 1 && Math.Abs(back.HeadingRad * 180 / Math.PI - 58.8) < 0.01);
+      File.Delete(tmp);
+      // CampObjData entry with the heading
+      string xml = net.ApplyToCampObjData("<CampObjData>\r\n" + $"    <CampObj CampId=\"{tpl.CampId}\">\r\n        <CampName>T</CampName>\r\n        <OcdIndex>77</OcdIndex>\r\n    </CampObj>\r\n</CampObjData>");
+      Expect("CampObjData entry: template's layout, heading 58.8", xml.Contains($"<CampObj CampId=\"{camp}\">") && xml.Contains("<Heading>58.800</Heading>") && System.Text.RegularExpressions.Regex.Matches(xml, "<OcdIndex>77</OcdIndex>").Count == 2);
+      // stations+ils.dat line: TACAN channel and UHF not used within 50 NM
+      var sf = TerrainTool.Core.Campaign.StationsFile.Load(kst);
+      var chk = new TerrainTool.Core.Campaign.StationsCheck(ad, adb);
+      var st = chk.NewStation(sf, no);
+      var nearSt = sf.Stations.Where(s => chk.Objective(s.CampId) is { } o2 && Math.Sqrt(Math.Pow(o2.X - no.X, 2) + Math.Pow(o2.Y - no.Y, 2)) <= TerrainTool.Core.Campaign.StationsFile.ConflictKm).ToList();
+      Expect($"station line: TACAN {st.TcnChannel}{st.TcnBand}, UHF {st.Uhf}, free among {nearSt.Count} stations within 50 NM",
+        st.CampId == camp && st.TcnChannel >= 17 && st.Uhf > 0 && st.Vhf > 0 && !nearSt.Any(s => s.TcnChannel == st.TcnChannel && s.TcnBand == st.TcnBand) && !nearSt.Any(s => s.Uhf == st.Uhf));
+    }
+  }
+  else Console.WriteLine("Korea Te_New_Nt.tac not installed: add airbase not checked");
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }

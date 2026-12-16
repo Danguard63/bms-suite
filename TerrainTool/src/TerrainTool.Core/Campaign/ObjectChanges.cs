@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -60,7 +60,10 @@ public static class ObjectChangeApplier
         if (File.Exists(srcXml))
         {
             var byId = set.Objectives.ToDictionary(o => o.Id);
-            string xml = Regex.Replace(File.ReadAllText(srcXml), @"<CampObj CampId=""(\d+)"">.*?</CampObj>", m =>
+            // new objectives (objective editor) first, so the changes Run Objects made to them (own layout, place, heading) apply too
+            string xml0 = File.ReadAllText(srcXml);
+            if (net != null && net.Added.Count > 0) xml0 = net.ApplyToCampObjData(xml0);
+            string xml = Regex.Replace(xml0, @"<CampObj CampId=""(\d+)"">.*?</CampObj>", m =>
             {
                 if (!byId.TryGetValue(int.Parse(m.Groups[1].Value, Ci), out var o)) return m.Value;
                 string v = m.Value;
@@ -71,6 +74,9 @@ public static class ObjectChangeApplier
                 v = Regex.Replace(v, "<PositionY>.*?</PositionY>", $"<PositionY>{o.Y.ToString("0.000", Ci)}</PositionY>");
                 return v;
             }, RegexOptions.Singleline);
+            // the new objectives Run Objects did not change take the layout their template has now (e.g. a junction copied from
+            // an airstrip that became a junction), as before the changes were applied
+            if (net != null && net.Added.Count > 0) xml = net.ApplyToCampObjData(xml, a => !byId.ContainsKey(a.CampId));
             File.WriteAllText(Path.Combine(campOut, "CampObjData.XML"), xml, new UTF8Encoding(true));
             notes.Add($"CampObjData.XML: {set.Objectives.Count} objectives changed");
         }
@@ -94,11 +100,31 @@ public static class ObjectChangeApplier
                 if (!jobs.Any(j => j.Dst.Equals(Path.GetFileName(f), StringComparison.OrdinalIgnoreCase))) jobs.Add((FindIn(campEdits, Path.GetFileName(f)) ?? f, Path.GetFileName(f)));
         int fromEdits = jobs.Count(j => j.Src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase));
         if (fromEdits > 0) notes.Add($"{fromEdits} file(s) taken from the campaign editor's saves ({campEdits}), updated there too");
+        // objective network (objective editor): new objectives and links, written before the moves so that a new airbase
+        // gets its place, heading, layout type and pieces from Run Objects like the old add-on's airbases
+        var netDone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CampaignDb? netDb = null;
+        if (net != null && !net.IsEmpty)
+        {
+            netDb = CampaignDb.Load(DbDirs(p).Where(Directory.Exists));
+            foreach (var (src, name) in jobs)
+            {
+                var d = CampaignDoc.Load(src, netDb.ClassOf);
+                if (d.Units?.Error != null) { notes.Add($"{name}: units not readable ({d.Units.Error}), network edits not written in it"); continue; }
+                if (!d.ObjectivesOwn) continue;
+                var log = net.ApplyTo(d);
+                d.Save(Path.Combine(campOut, name));
+                netDone.Add(name);
+                notes.Add($"{name}: network – {string.Join("; ", log.Take(4))}");
+            }
+            notes.Add($"Objective network: {net.Added.Count} new objectives ({net.Added.Count(a => a.Airbase)} airbases), {net.Links.Count} link changes written to CampObjData.XML and {netDone.Count} campaign files");
+        }
         int patched = 0; var problems = new HashSet<string>();
         foreach (var (src, name) in jobs)
         {
             string dst = Path.Combine(campOut, name);
-            var log = CampaignArchive.PatchArchive(src, dst, set.Moves);
+            var log = CampaignArchive.PatchArchive(netDone.Contains(name) ? dst : src, dst, set.Moves);
+            if (log == null && netDone.Contains(name) && src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase)) File.Copy(dst, src, true);
             if (log == null) continue;
             patched++;
             foreach (var l in log) problems.Add($"{name}: {l}");
@@ -142,32 +168,6 @@ public static class ObjectChangeApplier
         try { SyncTypes(p, campOut, oldCamp, campEdits, jobs, notes); }
         catch (Exception ex) { notes.Add("Objective types not checked: " + ex.Message); }
 
-        // rete degli obiettivi (Object Editor): obiettivi nuovi e link, dopo spostamenti e tipi
-        if (net != null && !net.IsEmpty)
-        {
-            string xmlOut = Path.Combine(campOut, "CampObjData.XML");
-            string xmlIn = File.Exists(xmlOut) ? xmlOut : srcXml;
-            if (File.Exists(xmlIn)) File.WriteAllText(xmlOut, net.ApplyToCampObjData(File.ReadAllText(xmlIn)), new UTF8Encoding(true));
-            int nf = 0;
-            // database installato dal progetto (serve a leggere bene le unita' dei salvataggi), se no quello del vecchio add-on
-            string addOnName = p.AddOnName;
-            var db = CampaignDb.Load(DbDirs(p).Where(Directory.Exists));
-            foreach (var (src, name) in jobs)
-            {
-                string dst = Path.Combine(campOut, name);
-                string from = File.Exists(dst) ? dst : src;
-                var d = CampaignDoc.Load(from, db.ClassOf);
-                if (d.Units?.Error != null) { notes.Add($"{name}: units not readable ({d.Units.Error}), file left as it was"); continue; }
-                if (!d.ObjectivesOwn) continue;
-                var log = net.ApplyTo(d);
-                d.Save(dst);
-                nf++;
-                notes.Add($"{name}: network – {string.Join("; ", log.Take(4))}");
-                if (src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase)) File.Copy(dst, src, true);
-            }
-            notes.Add($"Objective network: {net.Added.Count} new objectives, {net.Links.Count} link changes written to CampObjData.XML and {nf} campaign files");
-        }
-
         // CampObjData.XML completo: gli obiettivi del modello del TE che non vi hanno una voce (es. Mideast 5200 "Doha Seaport North",
         // aggiunto dall'autore dell'add-on solo nei file della campagna) la ricevono, con nome, posizione, direzione e disposizione
         if (!p.IsInstalledTheater)
@@ -189,9 +189,42 @@ public static class ObjectChangeApplier
             File.WriteAllLines(Path.Combine(campOut, "stations+ils.dat"), outl, Encoding.Latin1);
             notes.Add($"stations+ils.dat: {n} navaid lines of removed airbases commented out");
         }
+        // stations+ils.dat: a line (TACAN, frequencies, ILS) for each new airbase that has none
+        if (net != null && net.Added.Any(a => a.Airbase))
+        try { AddStations(net, campOut, st, jobs, netDb ?? CampaignDb.Load(DbDirs(p).Where(Directory.Exists)), notes); }
+        catch (Exception ex) { notes.Add("stations+ils.dat: new airbases not added: " + ex.Message); }
         if (!p.IsInstalledTheater)
             File.WriteAllText(Path.Combine(campOut, "relocated.txt"), $"Objectives moved by the Objects job ({set.Moves.Count}), applied by the Campaign Editor. Assemble does not overwrite Te_New_Nt.tac while this file exists.\r\n");
         return notes;
+    }
+
+    /// <summary>
+    /// stations+ils.dat lines for the new airbases that have none (free TACAN channel and frequencies, one ILS per runway strip),
+    /// read from the TE model just written, so the layout and runways are the new airbase's own.
+    /// </summary>
+    private static void AddStations(NetworkEdits net, string campOut, string st, List<(string Src, string Dst)> jobs, CampaignDb db, List<string> notes)
+    {
+        string outSt = Path.Combine(campOut, "stations+ils.dat");
+        string from = File.Exists(outSt) ? outSt : st;
+        if (!File.Exists(from)) { notes.Add("stations+ils.dat: not found, no lines for the new airbases"); return; }
+        var te = jobs.FirstOrDefault(j => j.Dst.Equals("Te_New_Nt.tac", StringComparison.OrdinalIgnoreCase));
+        string? teFile = te.Dst == null ? null : File.Exists(Path.Combine(campOut, te.Dst)) ? Path.Combine(campOut, te.Dst) : te.Src;
+        if (teFile == null) { notes.Add("stations+ils.dat: no TE model, no lines for the new airbases"); return; }
+        var d = CampaignDoc.Load(teFile, db.ClassOf);
+        var f = StationsFile.Load(from);
+        var chk = new StationsCheck(d, db);
+        var have = f.Stations.Select(s => s.CampId).ToHashSet();
+        var added = new List<string>();
+        foreach (var a in net.Added.Where(a => a.Airbase && !have.Contains(a.CampId)))
+        {
+            if (chk.Objective(a.CampId) is not { } o) { notes.Add($"stations+ils.dat: {a.Name} ({a.CampId}) not in the TE model, no line"); continue; }
+            var s = chk.NewStation(f, o);
+            f.Stations.Add(s);
+            added.Add($"{a.Name} TACAN {s.TcnChannel}{s.TcnBand}, UHF {StationsFile.Mhz(s.Uhf)}");
+        }
+        if (added.Count == 0) return;
+        f.Save(outSt);
+        notes.Add($"stations+ils.dat: {added.Count} new airbase line(s): {string.Join("; ", added)}");
     }
 
     /// <summary>Objects database to read the campaign units with: the build, then the theater's own.</summary>

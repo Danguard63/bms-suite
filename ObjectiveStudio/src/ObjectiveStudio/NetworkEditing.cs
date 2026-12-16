@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -36,7 +36,8 @@ public sealed partial class EditorMap
     {
         var n = new Dictionary<int, (double, double, string)>();
         foreach (var o in _d.Objectives) n.TryAdd(o.Id, (o.X, o.Y, o.Name));
-        foreach (var a in Net.Added) n[a.CampId] = (a.NorthFt, a.EastFt, a.Name);
+        // a new airbase is an objective of the editor too: it is where the editor has it (moved, turned)
+        foreach (var a in Net.Added) if (!(a.Airbase && n.ContainsKey(a.CampId))) n[a.CampId] = (a.NorthFt, a.EastFt, a.Name);
         return n;
     }
 
@@ -91,7 +92,7 @@ public sealed partial class EditorMap
         foreach (var (pa, pb) in mine) dc.DrawLine(LinkSelPen, pa, pb);
         foreach (var (pa, pb) in blocked) dc.DrawLine(LinkBlockedPen, pa, pb);
         // obiettivi nuovi: icona dell'incrocio in verde
-        foreach (var x in Net.Added)
+        foreach (var x in Net.Added.Where(x => !x.Airbase))
         {
             var c = ToScreen(x.NorthFt, x.EastFt);
             if (!view.Contains(c)) continue;
@@ -129,7 +130,7 @@ public sealed partial class EditorMap
     /// <summary>Obiettivo nuovo sotto il mouse (entro 10 pixel): il suo CampId, o 0.</summary>
     private int NewAt(Point p)
     {
-        foreach (var x in Net.Added)
+        foreach (var x in Net.Added.Where(x => !x.Airbase))
             if ((ToScreen(x.NorthFt, x.EastFt) - p).Length < 10) return x.CampId;
         return 0;
     }
@@ -149,6 +150,11 @@ public sealed partial class EditorMap
         if (_netUndo.Count == 0) return;
         _net = JsonSerializer.Deserialize<NetworkEdits>(_netUndo.Pop()) ?? new();
         _net.Save(NetworkEdits.PathFor(_d.Project));
+        // new airbases follow the undo: out of the list, or back in it
+        foreach (var id in _d.NewAirbaseIds.Where(id => !_net.Added.Any(a => a.Airbase && a.CampId == id)).ToList()) _d.RemoveNewAirbase(id);
+        foreach (var a in _net.Added.Where(a => a.Airbase && !_d.Objectives.Any(o => o.Id == a.CampId)).ToList()) _d.AddNewAirbase(a);
+        if (Selected != null && !_d.Objectives.Contains(Selected)) { Select(null, false); SelectionChanged?.Invoke(null); }
+        ListChanged?.Invoke();
         HoverText?.Invoke("Network edit undone");
         NetworkChanged?.Invoke();
         InvalidateVisual();
@@ -157,9 +163,8 @@ public sealed partial class EditorMap
     /// <summary>Menu del tasto destro (clic senza trascinare) sulla mappa con i link accesi.</summary>
     private void ShowNetworkMenu(Point p)
     {
-        if (!_links || Tree == null) return;
-        // installed theater: the road network is campaign data, edited in the Campaign Editor (here only shown)
-        if (_d.Project.IsInstalledTheater) { HoverText?.Invoke("Links are shown only: add or remove them in the Campaign Editor"); return; }
+        // installed theater: the road network and the objectives are campaign data, edited in the Campaign Editor (here only shown)
+        if (_d.Project.IsInstalledTheater) { if (_links) HoverText?.Invoke("Links are shown only: add or remove them in the Campaign Editor"); return; }
         var m = new ContextMenu();
         void Item(string h, Action a, bool bold = false)
         {
@@ -168,9 +173,10 @@ public sealed partial class EditorMap
             m.Items.Add(mi);
         }
         var nodes = Nodes();
-        int newId = NewAt(p);
+        bool net = _links && Tree != null;
+        int newId = net ? NewAt(p) : 0;
         var obj = newId == 0 ? PickAt(p) : null;
-        int nodeId = newId != 0 ? newId : obj?.Id ?? 0;
+        int nodeId = !net ? 0 : newId != 0 ? newId : obj?.Id ?? 0;
         if (nodeId != 0)
         {
             string nm = nodes.TryGetValue(nodeId, out var nn) ? nn.Name : nodeId.ToString();
@@ -182,12 +188,16 @@ public sealed partial class EditorMap
                     Net.Links.RemoveAll(l => l.A == newId || l.B == newId);
                 }));
         }
-        else if (LinkAt(p) is var (a, b, km))
+        else if (net && LinkAt(p) is var (a, b, km))
         {
             string na = nodes[a].Name, nb = nodes[b].Name;
             Item($"Add intersection here (splits {na} – {nb}, {km:0} km)", () => AddIntersection(a, b, ToWorld(p)), true);
             Item($"Remove link {na} – {nb}", () => NetEdit($"Link {na} – {nb} removed", () => Net.SetLink(a, b, false)));
         }
+        if (obj is { IsNew: true } nab)
+            Item($"Remove the new airbase {nab.Name}", () => RemoveAirbase(nab));
+        var here = ToWorld(p);
+        Item("Add airbase here… (a copy of an existing airbase)", () => AddAirbase(here), nodeId == 0 && obj == null);
         if (_netUndo.Count > 0) { if (m.Items.Count > 0) m.Items.Add(new Separator()); Item("Undo last network edit", UndoNetwork); }
         if (m.Items.Count == 0) return;
         m.PlacementTarget = this;
@@ -211,6 +221,77 @@ public sealed partial class EditorMap
                 Net.Added.Add(new AddedObjective(campId, num, name.Trim(), tpl.Id, at.X, at.Y, a, b)));
         }
         finally { Mouse.OverrideCursor = null; }
+    }
+
+    /// <summary>Lists or the new airbases changed (added, removed, undone): the window refreshes its list.</summary>
+    public event Action? ListChanged;
+
+    /// <summary>
+    /// New airbase at the clicked point: a copy of an existing airbase of this theater (its layout, runways and buildings), with free
+    /// numbers in all the campaign files. Then it is an objective like the others: move it, turn it, Replace base, link it.
+    /// </summary>
+    private void AddAirbase((double X, double Y) at)
+    {
+        var bases = _d.Objectives.Where(o => o.Type is 1 or 2 && !o.IsNew && !o.Junction)
+            .Select(o => (O: o, Len: _d.MainRunway(o)?.Len ?? 0)).OrderByDescending(x => x.Len).ToList();
+        if (bases.Count == 0) { MessageBox.Show(Window.GetWindow(this)!, "No airbase in this theater to copy.", "Add airbase"); return; }
+        var near = _d.Objectives.Where(o => o.Type is 8 or 28 or 29).OrderBy(o => (o.X - at.X) * (o.X - at.X) + (o.Y - at.Y) * (o.Y - at.Y)).FirstOrDefault();
+        var nameBox = new TextBox { Text = near != null ? $"{near.Name} Airbase" : "New Airbase", MinWidth = 380, Margin = new Thickness(0, 4, 0, 10) };
+        var find = new TextBox { Margin = new Thickness(0, 4, 0, 4) };
+        var list = new ListBox { Height = 320, MinWidth = 380 };
+        void Fill()
+        {
+            list.Items.Clear();
+            string q = find.Text.Trim();
+            foreach (var (o, len) in bases.Where(b => q.Length == 0 || b.O.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                list.Items.Add(new ListBoxItem { Content = $"{o.Name}  –  main runway {len / 3.2808:0} m ({len:0} ft){(o.Type == 2 ? ", airstrip" : "")}", Tag = o });
+            if (list.Items.Count > 0) list.SelectedIndex = 0;
+        }
+        find.TextChanged += (_, _) => Fill();
+        Fill();
+        var ok = new Button { Content = "Add", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 10, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80, Margin = new Thickness(0, 10, 0, 0) };
+        var sp = new StackPanel { Margin = new Thickness(12) };
+        sp.Children.Add(new TextBlock { Text = "Name of the new airbase:" });
+        sp.Children.Add(nameBox);
+        sp.Children.Add(new TextBlock { Text = "Airbase to copy (layout, runways, buildings), longest main runway first:", TextWrapping = TextWrapping.Wrap, MaxWidth = 380 });
+        sp.Children.Add(new TextBlock { Text = "Find:", Margin = new Thickness(0, 6, 0, 0) });
+        sp.Children.Add(find);
+        sp.Children.Add(list);
+        sp.Children.Add(new TextBlock { Text = "Afterwards: Set runway heading, Replace base…, 3D preview and links work on it like on any airbase. Save edits, then Run Objects and Install.",
+                                        TextWrapping = TextWrapping.Wrap, MaxWidth = 380, Foreground = Brushes.Gray, Margin = new Thickness(0, 8, 0, 0) });
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btns.Children.Add(ok); btns.Children.Add(cancel);
+        sp.Children.Add(btns);
+        var w = new Window { Title = "Add airbase", Content = sp, SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                             WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this) };
+        ok.Click += (_, _) => w.DialogResult = true;
+        list.MouseDoubleClick += (_, _) => w.DialogResult = true;
+        if (w.ShowDialog() != true || (list.SelectedItem as ListBoxItem)?.Tag is not EdObjective tpl || string.IsNullOrWhiteSpace(nameBox.Text)) return;
+        string name = nameBox.Text.Trim();
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            var (files, db) = CampaignSources();
+            var (campId, num) = Net.NextIds(files, db.ClassOf);
+            var a = new AddedObjective(campId, num, name, tpl.Id, at.X, at.Y, Heading: tpl.Heading, Airbase: true);
+            NetEdit($"Airbase '{name}' added (CampId {campId}, a copy of {tpl.Name}): set its runway heading, Replace base… if needed, link it, then Save edits", () => Net.Added.Add(a));
+            if (_d.AddNewAirbase(a) is { } o) { ListChanged?.Invoke(); Select(o, center: false); SelectionChanged?.Invoke(o); }
+        }
+        finally { Mouse.OverrideCursor = null; }
+    }
+
+    private void RemoveAirbase(EdObjective o)
+    {
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Remove the new airbase {o.Name}, with its links and its edits?", "Remove airbase", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        NetEdit($"New airbase {o.Name} removed", () =>
+        {
+            Net.Added.RemoveAll(x => x.CampId == o.Id);
+            Net.Links.RemoveAll(l => l.A == o.Id || l.B == o.Id);
+        });
+        _d.RemoveNewAirbase(o.Id);
+        if (Selected == o) { Select(null, false); SelectionChanged?.Invoke(null); }
+        ListChanged?.Invoke();
     }
 
     /// <summary>Tutti i file della campagna del teatro (per i numeri liberi) e il database per leggerne le unita'.</summary>

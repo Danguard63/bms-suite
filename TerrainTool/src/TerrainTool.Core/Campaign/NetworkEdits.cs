@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -6,12 +6,15 @@ using TerrainTool.Core.Project;
 
 namespace TerrainTool.Core.Campaign;
 
-/// <summary>Obiettivo nuovo (per ora: incrocio che spezza un link troppo lungo). Posizione in piedi (x nord, y est, come CampObjData).</summary>
+/// <summary>Obiettivo nuovo: incrocio che spezza un link troppo lungo, o base aerea copiata da una esistente. Posizione in piedi (x nord, y est, come CampObjData).</summary>
 /// <param name="CampId">numero di campagna, unico nel teatro</param>
 /// <param name="Num">VU id, libero in tutti i file della cartella Campaign (obiettivi e unita')</param>
 /// <param name="TemplateCampId">obiettivo da cui si copia il record (stesso tipo e disposizione: un incrocio vicino)</param>
 /// <param name="SplitA">se diverso da 0, il link SplitA–SplitB viene sostituito da SplitA–nuovo e nuovo–SplitB</param>
-public sealed record AddedObjective(int CampId, uint Num, string Name, int TemplateCampId, double NorthFt, double EastFt, int SplitA = 0, int SplitB = 0);
+/// <param name="Heading">direction in degrees (an airbase: its layout turned this much)</param>
+/// <param name="Airbase">a new airbase: Run Objects and the objective editor treat it like the old add-on's airbases (own layout, leveling)</param>
+public sealed record AddedObjective(int CampId, uint Num, string Name, int TemplateCampId, double NorthFt, double EastFt, int SplitA = 0, int SplitB = 0,
+                                    double Heading = 0, bool Airbase = false);
 
 /// <summary>Link aggiunto o tolto tra due obiettivi (CampId), in entrambe le direzioni.</summary>
 public sealed record LinkEdit(int A, int B, bool Add);
@@ -96,6 +99,17 @@ public sealed class NetworkEdits
                 o.Owner = near.Owner; o.FirstOwner = near.FirstOwner;
                 o.Parent = near.Parent.IsNull || near.Parent == near.Id ? near.Id : near.Parent;
             }
+            else
+            {
+                // no link split (a new airbase): team and parent (primary objective) of the nearest objective, as for a junction,
+                // not the copied airbase's, which can be far away
+                var closest = d.Objectives.Where(x => x != o).OrderBy(x => Math.Pow(x.SimNorth - o.SimNorth, 2) + Math.Pow(x.SimEast - o.SimEast, 2)).FirstOrDefault();
+                if (closest != null)
+                {
+                    o.Owner = closest.Owner; o.FirstOwner = closest.FirstOwner;
+                    o.Parent = closest.Parent.IsNull || closest.Parent == closest.Id ? closest.Id : closest.Parent;
+                }
+            }
             d.Objectives.Add(o);
             byCamp[a.CampId] = o;
             d.Reindex();
@@ -143,22 +157,22 @@ public sealed class NetworkEdits
         var o = CampObjective.Read(raw, ref p, version);
         o.Links.Clear();
         o.Flags &= ~(CampObjective.FrontLine | CampObjective.SecondLine | CampObjective.ThirdLine);
-        o.SimNorth = a.NorthFt; o.SimEast = a.EastFt; o.HeadingRad = 0;
+        o.SimNorth = a.NorthFt; o.SimEast = a.EastFt; o.HeadingRad = (float)(a.Heading * Math.PI / 180);
         o.X = CampaignDoc.SimToGrid(a.EastFt); o.Y = CampaignDoc.SimToGrid(a.NorthFt);
         return o;
     }
 
     /// <summary>CampObjData.XML: aggiunge (o aggiorna) gli obiettivi nuovi, con la disposizione (OCD) del loro modello.</summary>
-    public string ApplyToCampObjData(string xml)
+    public string ApplyToCampObjData(string xml, Func<AddedObjective, bool>? which = null)
     {
         var ci = CultureInfo.InvariantCulture;
         var ocd = Regex.Matches(xml, @"<CampObj CampId=""(\d+)"">.*?<OcdIndex>(\d+)</OcdIndex>", RegexOptions.Singleline)
             .GroupBy(m => int.Parse(m.Groups[1].Value, ci)).ToDictionary(g => g.Key, g => g.First().Groups[2].Value);
         var sb = new StringBuilder();
-        foreach (var a in Added)
+        foreach (var a in Added.Where(x => which == null || which(x)))
         {
             string entry = $"    <CampObj CampId=\"{a.CampId}\">\r\n        <CampName>{System.Security.SecurityElement.Escape(a.Name)}</CampName>\r\n" +
-                           $"        <OcdIndex>{ocd.GetValueOrDefault(a.TemplateCampId, "0")}</OcdIndex>\r\n        <Heading>0.000</Heading>\r\n" +
+                           $"        <OcdIndex>{ocd.GetValueOrDefault(a.TemplateCampId, "0")}</OcdIndex>\r\n        <Heading>{a.Heading.ToString("0.000", ci)}</Heading>\r\n" +
                            $"        <PositionX>{a.NorthFt.ToString("0.000", ci)}</PositionX>\r\n        <PositionY>{a.EastFt.ToString("0.000", ci)}</PositionY>\r\n" +
                            $"        <PositionZ>0.000</PositionZ>\r\n    </CampObj>\r\n";
             var old = Regex.Match(xml, $@"[ \t]*<CampObj CampId=""{a.CampId}"">.*?</CampObj>\r?\n?", RegexOptions.Singleline);
