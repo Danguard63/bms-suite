@@ -925,6 +925,31 @@ if (File.Exists(tvtCam)) {
   else Console.WriteLine("Korea Te_New_Nt.tac not installed: add airbase not checked");
 }
 
+// DEM tiles linked into the project (symbolic links to files kept on another drive): present, with the target's size
+{
+    string sd = Path.Combine(Path.GetTempPath(), "tt_symlink_" + Environment.ProcessId);
+    Directory.CreateDirectory(Path.Combine(sd, "store")); Directory.CreateDirectory(Path.Combine(sd, "proj", "Sources", "DEM", "COP30"));
+    string realTif = Path.Combine(sd, "store", "Copernicus_DSM_COG_10_N32_00_E049_00_DEM.tif");
+    File.WriteAllBytes(realTif, new byte[1234]);
+    string link = Path.Combine(sd, "proj", "Sources", "DEM", "COP30", Path.GetFileName(realTif));
+    string broken = Path.Combine(sd, "proj", "Sources", "DEM", "COP30", "Copernicus_DSM_COG_10_N33_00_E049_00_DEM.tif");
+    void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
+    bool made;
+    try { File.CreateSymbolicLink(link, realTif); File.CreateSymbolicLink(broken, Path.Combine(sd, "store", "gone.tif")); made = true; }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { made = false; }
+    if (!made) Console.WriteLine("SKIP dem symlink: this account can't create symbolic links (needs admin or Windows developer mode)");
+    else
+    {
+        var it = new TerrainTool.Core.Data.DownloadItem { Url = "x", RelPath = @"Sources\DEM\COP30\" + Path.GetFileName(realTif) };
+        var itb = new TerrainTool.Core.Data.DownloadItem { Url = "x", RelPath = @"Sources\DEM\COP30\" + Path.GetFileName(broken) };
+        Console.WriteLine($"     dem symlink: FileInfo.Length of the link itself = {new FileInfo(link).Length} (what the old check read)");
+        Expect("dem symlink: a linked tile counts as downloaded", it.IsPresent(Path.Combine(sd, "proj")));
+        Expect($"dem symlink: its size is the target's ({TerrainTool.Core.Data.DownloadItem.FileSize(link)})", TerrainTool.Core.Data.DownloadItem.FileSize(link) == 1234);
+        Expect("dem symlink: a link to a file that is gone counts as missing", !itb.IsPresent(Path.Combine(sd, "proj")));
+    }
+    try { Directory.Delete(sd, true); } catch (IOException) { }
+}
+
 // Heightmap sharpen: restores the detail averaging takes away when the theater grid is coarser than the DEM
 {
   void Expect(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} heightmap sharpen: {what}"); }

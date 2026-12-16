@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Headers;
 
 namespace TerrainTool.Core.Data;
@@ -102,7 +102,7 @@ public sealed class Downloader : IDisposable
         string missingMarker = dest + ".notavailable";
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
-        if (File.Exists(dest) && new FileInfo(dest).Length > 0) { r.State = DownloadState.Skipped; r.Bytes = new FileInfo(dest).Length; return; }
+        if (DownloadItem.FileSize(dest) is long have0 and > 0) { r.State = DownloadState.Skipped; r.Bytes = have0; return; }   // also a link to a file kept elsewhere
         if (!File.Exists(missingMarker) && r.Item.IsPresent(root)) { r.State = DownloadState.Skipped; return; }   // already there under another name (AlsoAs)
         if (File.Exists(missingMarker)) { r.State = DownloadState.NotAvailable; return; }
 

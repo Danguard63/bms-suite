@@ -19,9 +19,26 @@ public sealed class DownloadItem
     public bool IsPresent(string root)
     {
         string f = Path.Combine(root, RelPath);
-        if ((File.Exists(f) && new FileInfo(f).Length > 0) || File.Exists(f + ".notavailable")) return true;
+        if (FileSize(f) > 0 || File.Exists(f + ".notavailable")) return true;
         string? dir = Path.GetDirectoryName(f);
-        return AlsoAs != null && dir != null && Directory.Exists(dir) && Directory.EnumerateFiles(dir, AlsoAs).Any(x => new FileInfo(x).Length > 0);
+        return AlsoAs != null && dir != null && Directory.Exists(dir) && Directory.EnumerateFiles(dir, AlsoAs).Any(x => FileSize(x) > 0);
+    }
+
+    /// <summary>
+    /// Size of a file in bytes, 0 if it is missing. A symbolic link counts as the file it points to (FileInfo.Length of a
+    /// link is the link's own size, 0 on Windows): source files kept on another drive and linked into the project folder
+    /// are there; a link whose target is gone is not.
+    /// </summary>
+    public static long FileSize(string path)
+    {
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) return 0;
+            if (fi.LinkTarget != null) return fi.ResolveLinkTarget(true) is FileInfo t && t.Exists ? t.Length : 0;
+            return fi.Length;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 }
 
@@ -245,7 +262,7 @@ public static class DataSources
         foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
         {
             if (s.Extensions.Length > 0 && !s.Extensions.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
-            n++; b += new FileInfo(f).Length;
+            n++; b += DownloadItem.FileSize(f);
         }
         return (n, b);
     }
