@@ -16,7 +16,7 @@ Southwest add-on, which does real weather for its own theater only; ours works o
 
 - One action in the weather window: pick a date and hour (UTC), get the whole map filled with real weather.
 - Works for every theater whose geographic position the Suite knows (Theater.txt), stock and add-on.
-- Past dates from the GFS archive (from 1 January 2021) and forecasts up to 5 days ahead.
+- Past dates from the GFS archive (from 22 March 2021 12z, the first GFS v16 run; found in the final review: older runs have no `atmos/` folder and no low/middle cloud fields) and forecasts up to 5 days ahead.
 - No account, no key; the only service contacted is NOAA's public GFS archive on AWS.
 - The import is one undo step; nothing is written to disk until the user presses Save weather.
 
@@ -66,7 +66,7 @@ How the data is read (builder-level choice made here, can be revisited):
 ## Data source
 
 - Bucket `https://noaa-gfs-bdp-pds.s3.amazonaws.com/`, path `gfs.YYYYMMDD/HH/atmos/gfs.tHHz.pgrb2.0p25.fFFF` plus its
-  `.idx` (one line per field with its byte offset). Archive starts at `gfs.20210101/`. Checked 2026-12-16.
+  `.idx` (one line per field with its byte offset). Archive starts at `gfs.20210101/`, but runs before 2021-03-22 12z (GFS v15) sit without `atmos/` and lack LCDC/MCDC/cloud ceiling, so imports start at 2021-03-22 12z. Checked 2026-12-16 and 2026-12-18.
 - Choose the file: for a past time, the cycle at or before it (00/06/12/18) and forecast hour `FFF` = the difference
   (0..5), so every hour is covered. f000 (analysis) does carry instantaneous PRATE, CRAIN, LCDC, TCDC and the ceiling
   (checked in the `.idx` of 2026-12-16 00z); in f001..f005 use the instantaneous entries ("N hour fcst"), never the
@@ -152,7 +152,7 @@ In the TE weather window, next to Load map..., a button **Real weather...** open
   calendar date, so the date is always the user's choice and there is no season check (corrected 2026-12-17 while
   planning: the season warning in the first draft cannot be computed). The import never changes the TE's start time
   or any file other than its weather.
-- Progress and Cancel while downloading; errors (no internet, file not in the archive, date before 2021) shown as
+- Progress and Cancel while downloading; errors (no internet, file not in the archive, date before 22 March 2021) shown as
   plain messages; the map is untouched on error.
 - After import: the status line says the source ("GFS 2026-12-16 00z +6 h"), the map is marked changed, Undo restores
   the previous map in one step. The user saves with Save weather (which already sets Map Model).
@@ -170,7 +170,7 @@ In the TE weather window, next to Load map..., a button **Real weather...** open
 
 - GRIB2 reader: decode a small real GFS field kept as a test file (or a field cut to a few KB) and check known values
   at known points; error on an unsupported template.
-- Cycle choice: past time, exact cycle hour, future time beyond 120 h (refused), before 2021 (refused).
+- Cycle choice: past time, exact cycle hour, future time beyond 120 h (refused), before 2021-03-22 12z (refused).
 - Mapping: synthetic fields (constant, gradient north-south, wind from the west) give the expected type, pressure,
   direction and orientation (a field higher in the north lands in row 0).
 - Network test optional (skipped offline).

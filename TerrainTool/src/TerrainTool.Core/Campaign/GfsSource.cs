@@ -33,7 +33,8 @@ public sealed record GfsResult(GfsFile File, bool FellBack, Dictionary<string, G
 public sealed class GfsSource
 {
     public const string BaseUrl = "https://noaa-gfs-bdp-pds.s3.amazonaws.com/";
-    public static readonly DateTime FirstCycle = new(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    /// <summary>The first GFS v16 run: older runs sit elsewhere in the archive and lack the low/middle cloud fields.</summary>
+    public static readonly DateTime FirstCycle = new(2021, 3, 22, 12, 0, 0, DateTimeKind.Utc);
     public const int MaxHour = 120;
     /// <summary>A cycle is assumed published this many hours after its start time.</summary>
     public const int PublishDelayHours = 5;
@@ -63,7 +64,7 @@ public sealed class GfsSource
         wantedUtc = DateTime.SpecifyKind(wantedUtc, DateTimeKind.Utc);
         var w = new DateTime(wantedUtc.Year, wantedUtc.Month, wantedUtc.Day, wantedUtc.Hour, 0, 0, DateTimeKind.Utc);
         if (wantedUtc.Minute >= 30) w = w.AddHours(1);
-        if (w < FirstCycle) throw new ArgumentOutOfRangeException(nameof(wantedUtc), "The GFS archive starts on 1 January 2021.");
+        if (w < FirstCycle) throw new ArgumentOutOfRangeException(nameof(wantedUtc), "The GFS archive used here starts on 22 March 2021 at 12:00 UTC.");
         var latest = Floor6(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc).AddHours(-PublishDelayHours));
         var cycle = Floor6(w);
         if (cycle > latest) cycle = latest;
@@ -94,6 +95,16 @@ public sealed class GfsSource
     /// </summary>
     public async Task<GfsResult> FetchAsync(GfsFile file, IReadOnlyList<(string Var, string Level)> fields, IProgress<string>? progress, CancellationToken ct)
     {
+        try { return await FetchCoreAsync(file, fields, progress, ct); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // HttpClient's own timeout, not the user's Cancel
+            throw new HttpRequestException("NOAA did not answer in time. The fields already downloaded are kept: try again.");
+        }
+    }
+
+    async Task<GfsResult> FetchCoreAsync(GfsFile file, IReadOnlyList<(string Var, string Level)> fields, IProgress<string>? progress, CancellationToken ct)
+    {
         bool fellBack = false;
         string? idx = await ReadIdxAsync(file, ct);
         if (idx == null && file.Hour + 6 <= MaxHour)
@@ -120,7 +131,8 @@ public sealed class GfsSource
                 progress?.Report($"Downloading {key} ({i + 1}/{fields.Count})");
                 using var req = new HttpRequestMessage(HttpMethod.Get, file.Url);
                 req.Headers.Range = new RangeHeaderValue(e.Offset, e.End);
-                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                // the whole body is read inside SendAsync, so the client's timeout also covers a stalled transfer
+                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
                 if (resp.StatusCode is not (HttpStatusCode.PartialContent or HttpStatusCode.OK))
                     throw new HttpRequestException($"GFS download of {key} failed: HTTP {(int)resp.StatusCode} ({file.Url}).");
                 var bytes = await resp.Content.ReadAsByteArrayAsync(ct);

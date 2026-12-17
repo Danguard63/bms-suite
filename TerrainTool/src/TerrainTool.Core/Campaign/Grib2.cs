@@ -93,6 +93,7 @@ public static class Grib2
         var values = new float[npts];
         bool bitmap = !s6.IsEmpty && s6[5] == 0;
         if (!s6.IsEmpty && s6[5] != 0 && s6[5] != 255) throw new NotSupportedException($"{key}: GRIB2 bitmap indicator {s6[5]} is not supported");
+        if (bitmap && s6.Length < 6 + (npts + 7) / 8) throw new InvalidDataException($"{key}: GRIB2 bitmap is shorter than the grid");
         int k = 0;
         for (int p = 0; p < npts; p++)
         {

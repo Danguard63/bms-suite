@@ -34,7 +34,7 @@ public sealed class RealWeatherDialog : Window
         root.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
-            Text = "Fills the whole map with the real weather of a date and hour (UTC), from NOAA's GFS model: weather type, pressure, temperature, winds, cloud base and visibility. Any date from 1 January 2021, or up to 5 days ahead. The default hour is the TE's start time (Zulu).",
+            Text = "Fills the whole map with the real weather of a date and hour (UTC), from NOAA's GFS model: weather type, pressure, temperature, winds, cloud base and visibility. Any date from 22 March 2021, or up to 5 days ahead. The default hour is the TE's start time (Zulu).",
         });
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new TextBlock { Text = "Date ", VerticalAlignment = VerticalAlignment.Center });

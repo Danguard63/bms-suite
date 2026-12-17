@@ -34,7 +34,31 @@ static class RealWeatherTests
         string msg = "";
         try { CC.Grib2.Read(Message(drt: 40, nbits: 0, reference: 3.5f), "C"); } catch (NotSupportedException ex) { msg = ex.Message; }
         E($"unsupported template rejected ({msg})", msg.Contains("template 40"));
+        // a real field with a bitmap (soil moisture: land only)
+        var sm = File.ReadAllBytes(DataFile("gfs_1p00_soilw_2026121600_f000.grb2"));
+        var gs = CC.Grib2.Read(sm, "SOILW");
+        int nan = gs.Values.Count(float.IsNaN);
+        var present = gs.Values.Where(v => !float.IsNaN(v)).ToList();
+        E($"bitmap field: {65160 - nan} present points (22071 expected), values {present.Min():0.###}..{present.Max():0.###}, France {gs.At(47, 2):0.###}, Pacific {gs.At(0, 200)}",
+            nan == 65160 - 22071 && present.Min() >= 0 && present.Max() <= 1 && !double.IsNaN(gs.At(47, 2)) && double.IsNaN(gs.At(0, 200)));
+        // the same message with its bitmap cut short must be refused cleanly
+        var cut = TruncateSection6(sm, 100);
+        string err = "";
+        try { CC.Grib2.Read(cut, "SOILW"); } catch (InvalidDataException ex) { err = ex.Message; } catch (Exception ex) { err = "WRONG " + ex.GetType().Name; }
+        E($"bitmap shorter than the grid refused with InvalidDataException ({err})", err.Length > 0 && !err.StartsWith("WRONG"));
         return fail;
+    }
+
+    /// <summary>The message with section 6 cut to <paramref name="keep"/> bitmap bytes (lengths fixed up).</summary>
+    static byte[] TruncateSection6(byte[] m, int keep)
+    {
+        int o = 16;
+        while (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(o)) is var len && m[o + 4] != 6) o += (int)len;
+        int old = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(o)), nw = 6 + keep;
+        var r = m[..(o + nw)].Concat(m[(o + old)..]).ToArray();
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(r.AsSpan(o), (uint)nw);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(r.AsSpan(8), (ulong)r.Length);
+        return r;
     }
 
     sealed class FakeHttp : HttpMessageHandler
@@ -66,6 +90,8 @@ static class RealWeatherTests
         E("future 2026-12-19 12:00 from now 12:00 -> 06z +54", Ch(U(2026, 12, 19, 12), now) == "2026121706+54");
         E("6 days ahead refused", Ch(U(2026, 12, 23, 12), now) == "refused");
         E("before 2021 refused", Ch(U(2020, 12, 31, 18), now) == "refused");
+        E("2021-03-22 06z refused (older GFS layout and fields)", Ch(U(2021, 3, 22, 6), now) == "refused");
+        E("2021-03-22 12z accepted", Ch(U(2021, 3, 22, 12), now) == "2021032212+0");
         E("describe analysis", new CC.GfsFile(U(2026, 12, 17, 6), 0).Describe() == "analysis 2026-12-17 06z");
         E("describe forecast", new CC.GfsFile(U(2026, 12, 16, 12), 18).Describe() == "forecast +18 h from 2026-12-16 12z");
 
@@ -127,7 +153,16 @@ static class RealWeatherTests
             http4.Respond = r => r.RequestUri!.ToString().Contains("gfs.20261216/00/") ? new(System.Net.HttpStatusCode.NotFound) : Serve(r, false);
             var res4 = new CC.GfsSource(cache4, http4).FetchAsync(new CC.GfsFile(U(2026, 12, 16, 0), 3), fields, null, CancellationToken.None).GetAwaiter().GetResult();
             E($"cycle not published: falls back to the previous cycle ({res4.File.Describe()})", res4.File.CycleUtc == U(2026, 12, 15, 18) && res4.File.Hour == 9 && res4.FellBack);
-            foreach (var d in new[] { cache2, cache3, cache4 }) if (Directory.Exists(d)) Directory.Delete(d, true);
+            // a timeout (HttpClient throws TaskCanceledException without our token being cancelled) is not a cancel
+            string cache5 = cache + "-5";
+            var http5 = new FakeHttp();
+            http5.Respond = r => r.RequestUri!.ToString().EndsWith(".idx") ? Serve(r, false) : throw new TaskCanceledException("timeout");
+            string terr = "";
+            try { new CC.GfsSource(cache5, http5).FetchAsync(file, fields, null, CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (HttpRequestException ex) { terr = ex.Message; }
+            catch (Exception ex) { terr = "WRONG " + ex.GetType().Name; }
+            E($"timeout reported as a network error, not a cancel ({terr})", terr.Contains("did not answer"));
+            foreach (var d in new[] { cache2, cache3, cache4, cache5 }) if (Directory.Exists(d)) Directory.Delete(d, true);
         }
         finally { if (Directory.Exists(cache)) Directory.Delete(cache, true); }
         return fail;
