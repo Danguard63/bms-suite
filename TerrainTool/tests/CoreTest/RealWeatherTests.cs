@@ -166,6 +166,9 @@ static class RealWeatherTests
             CC.RealWeather.TypeOf(10, 0) == 1 && CC.RealWeather.TypeOf(12.5, 0) == 2 && CC.RealWeather.TypeOf(50, 5) == 2 &&
             CC.RealWeather.TypeOf(62.5, 0) == 3 && CC.RealWeather.TypeOf(80, 1.9) == 3 && CC.RealWeather.TypeOf(80, 2) == 4 && CC.RealWeather.TypeOf(20, 10) == 2);
         string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+        var tacs = Directory.Exists(kc) ? Directory.GetFiles(kc, "*.tac").Take(5).ToList() : new List<string>();
+        var bad = tacs.Where(t => CC.CampaignDoc.ReadCurrentTime(t) != CC.CampaignDoc.Load(t, _ => null).CurrentTime).ToList();
+        E($"ReadCurrentTime matches the full load on {tacs.Count} stock TEs ({string.Join(", ", bad.Select(Path.GetFileName))})", tacs.Count > 0 && bad.Count == 0);
         if (!Directory.Exists(kc)) { Console.WriteLine("SKIP real weather mapping: no BMS Korea Campaign folder"); return fail; }
         var grid = new TerrainTool.Core.Theater.TheaterConfig { Name = "KTO", SizeKm = 1024, CenterLat = 38.5, CenterLon = 127.5 }.CreateGrid();
         CC.WeatherMap Map(int ver, Dictionary<string, CC.GribField> w, out CC.RealWeatherResult r)
@@ -208,6 +211,18 @@ static class RealWeatherTests
         E($"v5 and v8: same types, v5 visibility in field 27 ({v5.GetFloat(27, 5, 5):0}), v8 in 28 ({v8.GetFloat(28, 5, 5):0})",
             Cells(v5).All(c => v5.Type(c.X, c.Y) == v8.Type(c.X, c.Y)) && v5.GetFloat(27, 5, 5) == v8.GetFloat(28, 5, 5) && v5.FieldCount == 28);
 
+        foreach (int ver in new[] { 5, 8 })
+        {
+            var mw = Map(ver, Weather(cloud: 70, rainMmH: 3, cape: 2000, u: 3, v: -4, ceilingM: 900, visM: 3000), out _);
+            string tmp = Path.Combine(Path.GetTempPath(), $"bmssuite-rw-{Guid.NewGuid():N}.fmap");
+            try
+            {
+                File.WriteAllBytes(tmp, mw.ToBytes());
+                var back = CC.WeatherMap.Read(tmp);
+                E($"v{ver} imported map written and read back byte for byte (header drift {back.HeaderExtra[0]})", back.ToBytes().AsSpan().SequenceEqual(mw.ToBytes()) && back.Version == ver && back.HeaderExtra[0] == mw.HeaderExtra[0]);
+            }
+            finally { File.Delete(tmp); }
+        }
         var m9 = Map(8, Weather(nanLat: 38.5), out var r9);
         var bKept = CC.WeatherBase.Load(kc, null, 8, 59, 59).Map(m9.Type(29, 29))!;
         E($"cells with no data keep their type's base-map pressure and are reported (cell 29,29 type {m9.Type(29, 29)}, {m9.Pressure(29, 29):0.0} hPa; {string.Join("; ", r9.Notes)})",

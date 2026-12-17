@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,6 +26,10 @@ public sealed class WeatherWindow : Window
     private readonly CheckBox _smooth = new() { Content = "Smooth borders", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
         ToolTip = "After each stroke, pressure, temperature and wind are blended over 3 cells around it, so neighbouring weather types don't change abruptly" };
     private readonly Button _undo;
+    private readonly WrapPanel _tools = new() { Margin = new Thickness(0, 0, 0, 6) };
+    private readonly Button _real;
+    private readonly Button _cancelImport;
+    private CancellationTokenSource? _importCts;
     private readonly Button _save;
     private readonly WeatherGrid _grid;
     private readonly StackPanel _cell = new() { Margin = new Thickness(10, 0, 0, 0), Width = 300 };
@@ -73,7 +77,7 @@ public sealed class WeatherWindow : Window
         DockPanel.SetDock(teBox, Dock.Left); top.Children.Add(teBox);
         top.Children.Add(_state);
 
-        var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var tools = _tools;
         tools.Children.Add(new TextBlock { Text = "Brush ", VerticalAlignment = VerticalAlignment.Center });
         for (int t = 1; t <= 4; t++)
         {
@@ -97,7 +101,10 @@ public sealed class WeatherWindow : Window
         tools.Children.Add(_smooth);
         tools.Children.Add(UnitText.Btn("Fill all", FillAll, "Every cell gets the brush's weather type"));
         tools.Children.Add(UnitText.Btn("Load map…", LoadMap, "Replace the whole map with another .fmap of the same grid (a base map, or another TE's)"));
-        _undo = UnitText.Btn("Undo", Undo, "Undo the last stroke, fill, load or cell edit");
+        _real = UnitText.Btn("Real weather…", ImportReal, "Fill the whole map with the real weather of a date and hour (NOAA GFS)");
+        ToolTipService.SetShowOnDisabled(_real, true);
+        tools.Children.Add(_real);
+        _undo = UnitText.Btn("Undo", Undo, "Undo the last stroke, fill, load, import or cell edit");
         tools.Children.Add(_undo);
 
         _grid = new WeatherGrid(ws.Theater.SizeKm);
@@ -125,6 +132,9 @@ public sealed class WeatherWindow : Window
         _save = UnitText.Btn("Save weather", Save, "Writes the TE's .fmap and .twx (Map Model, so BMS flies this map) next to the TE. The files replaced are backed up first. BMS must be closed.");
         _save.FontWeight = FontWeights.SemiBold;
         var right = new StackPanel { Orientation = Orientation.Horizontal };
+        _cancelImport = UnitText.Btn("Cancel download", () => _importCts?.Cancel());
+        _cancelImport.Visibility = Visibility.Collapsed;
+        right.Children.Add(_cancelImport);
         right.Children.Add(_save); right.Children.Add(close);
         DockPanel.SetDock(right, Dock.Right); bottom.Children.Add(right);
         bottom.Children.Add(_status);
@@ -136,7 +146,7 @@ public sealed class WeatherWindow : Window
         root.Children.Add(body);
         Content = root;
 
-        Closing += (_, e) => { if (!ConfirmDiscard()) e.Cancel = true; };
+        Closing += (_, e) => { if (_importCts != null) { _importCts.Cancel(); e.Cancel = true; _status.Text = "Cancelling the download…"; return; } if (!ConfirmDiscard()) e.Cancel = true; };
         int start = current == null ? -1 : _tes.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => string.Equals(Path.GetFileName((string)i.Tag), Path.GetFileName(current), StringComparison.OrdinalIgnoreCase));
         if (_tes.Items.Count > 0) _tes.SelectedIndex = Math.Max(0, start); else _status.Text = "No TE (.tac) in the campaign folders (" + string.Join(", ", ws.SearchDirs()) + ").";
         UpdateButtons();
@@ -239,10 +249,18 @@ public sealed class WeatherWindow : Window
     private void UpdateButtons()
     {
         bool ok = _map != null && _base != null;
-        _grid.IsEnabled = ok;
+        bool importing = _importCts != null;
+        _grid.IsEnabled = ok && !importing;
+        _real.IsEnabled = ok && _ws.TheaterKnown && !importing;
+        _real.ToolTip = !_ws.TheaterKnown ? "This theater's position on Earth is not known (no Theater.txt), so real weather cannot be placed on it"
+            : !ok ? "No map or base weather map loaded"
+            : "Fill the whole map with the real weather of a date and hour (NOAA GFS)";
         _undo.IsEnabled = _undoStack.Count > 0;
         // also with no change: saving switches a TE that is not Map Model to its map
-        _save.IsEnabled = _map != null && (_dirty || _twx == null || _twx.Model != WeatherSettings.MapModel);
+        _save.IsEnabled = _map != null && !importing && (_dirty || _twx == null || _twx.Model != WeatherSettings.MapModel);
+        // while real weather downloads, nothing may change the map or the TE under it
+        _tools.IsEnabled = !importing;
+        _tes.IsEnabled = !importing;
     }
 
     // ---------------------------------------------------------------- editing
@@ -300,6 +318,46 @@ public sealed class WeatherWindow : Window
             Changed($"Loaded {Path.GetFileName(dlg.FileName)}.");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException) { MessageBox.Show(this, ex.Message, Title); }
+    }
+
+    private async void ImportReal()
+    {
+        if (_map == null || _base == null || _tac == null || !_ws.TheaterKnown || _importCts != null) return;
+        int startHour = CampaignDoc.ReadCurrentTime(_tac) is uint t ? (int)(t % CampaignStartTime.DayMs / 3_600_000) : 12;
+        var dlg = new RealWeatherDialog(startHour) { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.Chosen is not { } wanted) return;
+        GfsFile file;
+        try { file = GfsSource.Choose(wanted, DateTime.UtcNow); }
+        catch (ArgumentOutOfRangeException ex) { MessageBox.Show(this, ex.Message.Split(" (Parameter")[0], Title); return; }
+        var map = _map; var bases = _base; var tac = _tac;
+        _importCts = new CancellationTokenSource();
+        _cancelImport.Visibility = Visibility.Visible;
+        UpdateButtons();
+        var progress = new Progress<string>(m => _status.Text = "Real weather: " + m + "…");
+        try
+        {
+            var src = new GfsSource(GfsSource.DefaultCacheDir);
+            var res = await Task.Run(() => src.FetchAsync(file, RealWeather.Fields, progress, _importCts.Token));
+            if (_map != map || _tac != tac) return; // the TE changed meanwhile
+            var m = map.Clone();
+            var r = RealWeather.Fill(m, _ws.Theater.CreateGrid(), _ws.Theater.SizeKm, res.Fields, bases);
+            _undoStack.Push(map);
+            _map = m;
+            string counts = string.Join(", ", Enumerable.Range(1, 4).Select(k => $"{WeatherMap.TypeNames[k]} {r.TypeCounts.GetValueOrDefault(k)}"));
+            Changed($"Real weather: GFS {res.File.Describe()}" + (res.FellBack ? " (the newer run is not published yet)" : "") + $" – {counts}." + (r.Notes.Count > 0 ? " " + string.Join("; ", r.Notes) + "." : ""));
+        }
+        catch (OperationCanceledException) { _status.Text = "Real weather: download cancelled, map unchanged."; }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or InvalidDataException or IOException or NotSupportedException or KeyNotFoundException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _status.Text = "Real weather: not imported, map unchanged.";
+            MessageBox.Show(this, "Real weather could not be imported:\n\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _importCts.Dispose(); _importCts = null;
+            _cancelImport.Visibility = Visibility.Collapsed;
+            UpdateButtons();
+        }
     }
 
     private void Undo()

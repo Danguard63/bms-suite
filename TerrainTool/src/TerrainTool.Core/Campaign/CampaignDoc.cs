@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using TerrainTool.Core.Dds;
 
 namespace TerrainTool.Core.Campaign;
@@ -190,6 +190,20 @@ public sealed class CampaignDoc
             return raw.Length >= at + 4 ? Math.Max(BitConverter.ToInt16(raw, at), BitConverter.ToInt16(raw, at + 2)) : 0;
         }
         catch (Exception) { return 0; }
+    }
+
+    /// <summary>The file's start time (the .cmp CurrentTime, ms from day 0, Zulu) without loading the rest; null if unreadable.</summary>
+    public static uint? ReadCurrentTime(string path)
+    {
+        try
+        {
+            var cmp = CampaignArchive.Read(path).FirstOrDefault(f => f.Name.EndsWith(".cmp", StringComparison.OrdinalIgnoreCase)).Data;
+            if (cmp == null || cmp.Length <= 8) return null;
+            int cs = BitConverter.ToInt32(cmp, 0), us = BitConverter.ToInt32(cmp, 4);
+            var raw = CampaignArchive.Expand(cmp.AsSpan(8, Math.Min(cs, cmp.Length - 8)), us);
+            return raw.Length == us && raw.Length >= 4 ? BitConverter.ToUInt32(raw, 0) : null;
+        }
+        catch (Exception) { return null; }
     }
 
     public static CampaignDoc Load(string path, Func<int, (int Domain, int Class, int Type)?> classOf, IEnumerable<string>? scenarioDirs = null)
