@@ -88,6 +88,21 @@ static class WeatherStats
         var m = CC.WeatherMap.NewFrom(b, 2);
         var grid = new TerrainTool.Core.Theater.TheaterConfig { Name = "KTO", SizeKm = 1024, CenterLat = 38.5, CenterLon = 127.5 }.CreateGrid();
         var res = CC.RealWeather.Fill(m, grid, 1024, r.Fields, b);
+        foreach (var (name, la, lo) in new[] { ("Osan", 37.09, 127.03), ("Kunsan", 35.90, 126.62), ("Gwangju", 35.13, 126.81), ("Daegu", 35.90, 128.66), ("Gangneung", 37.75, 128.94), ("Pyongyang", 39.22, 125.67) })
+        {
+            var (tx, ty) = grid.ToTheater(la, lo);
+            if (m.CellAtKm(tx / 1000, ty / 1000, 1024) is not { } cc) continue;
+            Console.WriteLine($"{name,-10} cell {cc.X},{cc.Y}: {CC.WeatherMap.TypeNames[m.Type(cc.X, cc.Y)],-9} {m.Pressure(cc.X, cc.Y):0.0} hPa {m.Temperature(cc.X, cc.Y):0.0} C  wind {m.WindDir(0, cc.X, cc.Y):000}/{m.WindSpeed(0, cc.X, cc.Y):0} kt  base {m.GetFloat(23, cc.X, cc.Y):0} ft  vis {m.Visibility(cc.X, cc.Y):0.0} km");
+        }
+        if (Environment.GetEnvironmentVariable("GFS_KOREA_OUT") is { Length: > 0 } outDir)
+        {
+            // a test TE: copy of suwon with this map and its .twx switched to Map Model (as Save weather writes them)
+            Directory.CreateDirectory(outDir);
+            File.Copy(Path.Combine(kc, "suwon.tac"), Path.Combine(outDir, "wx real.tac"), true);
+            m.Write(Path.Combine(outDir, "wx real.fmap"));
+            CC.WeatherSettings.Read(Path.Combine(kc, "suwon.twx")).WithMapModel(1).Write(Path.Combine(outDir, "wx real.twx"));
+            Console.WriteLine("written to " + outDir);
+        }
         for (int y = 0; y < m.Height; y += 2)
         {
             var line = new System.Text.StringBuilder();
@@ -98,6 +113,31 @@ static class WeatherStats
         Console.WriteLine($"pressure {ps.Min():0.0}..{ps.Max():0.0} hPa");
         Console.WriteLine($"types {string.Join(" ", res.TypeCounts.OrderBy(k => k.Key).Select(k => $"{k.Key}:{k.Value}"))}; notes: {string.Join("; ", res.Notes)}");
         Console.WriteLine($"Seoul-ish cell (27,26): {m.Pressure(27, 26):0.0} hPa {m.Temperature(27, 26):0.0} C wind {m.WindDir(0, 27, 26):0}/{m.WindSpeed(0, 27, 26):0} kt, 30k ft {m.WindDir(7, 27, 26):0}/{m.WindSpeed(7, 27, 26):0} kt, base {m.GetFloat(23, 27, 26):0} ft, vis {m.Visibility(27, 26):0.0} km; drift {m.HeaderExtra[0]} deg {BitConverter.Int32BitsToSingle(m.HeaderExtra[1]):0} kt");
+        return 0;
+    }
+
+    /// <summary>CoreTest --gfs-scan yyyyMMddHH...: for each analysis, points over South Korea (34-38.5 N, 125.5-129.5 E) that would be Inclement / Poor.</summary>
+    public static int Scan(string[] cycles)
+    {
+        var src = new CC.GfsSource(Path.Combine(Path.GetTempPath(), "bmssuite-gfs-probe"));
+        var f = new List<(string, string)> { ("PRATE", "surface"), ("LCDC", "low cloud layer"), ("MCDC", "middle cloud layer") };
+        foreach (var cy in cycles)
+        {
+            try
+            {
+                var c = DateTime.ParseExact(cy, "yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+                var r = src.FetchAsync(new CC.GfsFile(c, 0), f, null, CancellationToken.None).GetAwaiter().GetResult();
+                int inc = 0, poor = 0, n = 0;
+                for (double la = 34; la <= 38.5; la += 0.25) for (double lo = 125.5; lo <= 129.5; lo += 0.25)
+                {
+                    double cl = Math.Max(r.Fields["LCDC:low cloud layer"].At(la, lo), r.Fields["MCDC:middle cloud layer"].At(la, lo)), rain = r.Fields["PRATE:surface"].At(la, lo) * 3600;
+                    int t = CC.RealWeather.TypeOf(cl, rain); n++;
+                    if (t == 4) inc++; else if (t == 3) poor++;
+                }
+                Console.WriteLine($"{cy}: Inclement {inc * 100 / n}%  Poor {poor * 100 / n}%");
+            }
+            catch (Exception ex) { Console.WriteLine($"{cy}: {ex.Message}"); }
+        }
         return 0;
     }
 
