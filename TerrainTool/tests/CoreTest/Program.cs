@@ -629,6 +629,9 @@ if (File.Exists(tvtCam)) {
   }
 }
 
+// Real weather import: GRIB2 reader
+fail += RealWeatherTests.Grib();
+
 // TE weather map (.fmap): read / write / v5 -> v8, against the BMS files
 {
   void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} weather map: {what}"); }

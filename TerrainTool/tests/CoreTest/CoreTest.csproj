@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="ref.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Data\*.grb2" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\Data\**\*.*" LinkBase="Data" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
