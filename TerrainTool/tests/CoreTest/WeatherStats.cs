@@ -74,6 +74,33 @@ static class WeatherStats
         return 0;
     }
 
+    /// <summary>CoreTest --gfs-korea yyyyMMddHH hour: fills a Korea v8 map with real GFS weather and prints it as letters.</summary>
+    public static int Korea(string cycle, string hour)
+    {
+        var c = DateTime.ParseExact(cycle, "yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+        string cache = Path.Combine(Path.GetTempPath(), "bmssuite-gfs-probe");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = new CC.GfsSource(cache).FetchAsync(new CC.GfsFile(c, int.Parse(hour)), CC.RealWeather.Fields, null, CancellationToken.None).GetAwaiter().GetResult();
+        long bytes = Directory.GetFiles(Path.Combine(cache, cycle, $"f{int.Parse(hour):000}"), "*.grb2").Sum(f => new FileInfo(f).Length);
+        Console.WriteLine($"{r.File.Describe()}: {r.Fields.Count} fields, {bytes / 1e6:0.0} MB, {sw.Elapsed.TotalSeconds:0.0} s");
+        string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+        var b = CC.WeatherBase.Load(kc, null, 8, 59, 59);
+        var m = CC.WeatherMap.NewFrom(b, 2);
+        var grid = new TerrainTool.Core.Theater.TheaterConfig { Name = "KTO", SizeKm = 1024, CenterLat = 38.5, CenterLon = 127.5 }.CreateGrid();
+        var res = CC.RealWeather.Fill(m, grid, 1024, r.Fields, b);
+        for (int y = 0; y < m.Height; y += 2)
+        {
+            var line = new System.Text.StringBuilder();
+            for (int x = 0; x < m.Width; x++) line.Append(" .oP#"[m.Type(x, y)]);
+            Console.WriteLine(line);
+        }
+        var ps = Enumerable.Range(0, m.Cells).Select(i => BitConverter.UInt32BitsToSingle(m.Planes[CC.WeatherMap.FPressure][i])).ToList();
+        Console.WriteLine($"pressure {ps.Min():0.0}..{ps.Max():0.0} hPa");
+        Console.WriteLine($"types {string.Join(" ", res.TypeCounts.OrderBy(k => k.Key).Select(k => $"{k.Key}:{k.Value}"))}; notes: {string.Join("; ", res.Notes)}");
+        Console.WriteLine($"Seoul-ish cell (27,26): {m.Pressure(27, 26):0.0} hPa {m.Temperature(27, 26):0.0} C wind {m.WindDir(0, 27, 26):0}/{m.WindSpeed(0, 27, 26):0} kt, 30k ft {m.WindDir(7, 27, 26):0}/{m.WindSpeed(7, 27, 26):0} kt, base {m.GetFloat(23, 27, 26):0} ft, vis {m.Visibility(27, 26):0.0} km; drift {m.HeaderExtra[0]} deg {BitConverter.Int32BitsToSingle(m.HeaderExtra[1]):0} kt");
+        return 0;
+    }
+
     static bool[] IntFields(CC.WeatherMap m)
     {
         var r = new bool[m.FieldCount];

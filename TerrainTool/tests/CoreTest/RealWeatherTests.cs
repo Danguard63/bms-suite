@@ -133,6 +133,88 @@ static class RealWeatherTests
         return fail;
     }
 
+    /// <summary>A synthetic field on a 0.25° grid over Korea (30..47 N, 120..136 E), value from a function of lat/lon.</summary>
+    static CC.GribField Synth(string key, Func<double, double, double> f)
+    {
+        int nx = 65, ny = 69; var v = new float[nx * ny];
+        for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) v[y * nx + x] = (float)f(47 - y * 0.25, 120 + x * 0.25);
+        return new CC.GribField { Key = key, Nx = nx, Ny = ny, Lat1 = 47, Lon1 = 120, DLat = -0.25, DLon = 0.25, Values = v };
+    }
+
+    static Dictionary<string, CC.GribField> Weather(double pa = 101300, double tK = 288.15, double cloud = 0, double rainMmH = 0,
+        double cape = 0, double ceilingM = 20000, double visM = 24135, double u = 0, double v = 0, Func<double, double, double>? pressure = null, double? nanLat = null)
+    {
+        var d = new Dictionary<string, CC.GribField>();
+        foreach (var (var, lev) in CC.RealWeather.Fields)
+        {
+            string k = $"{var}:{lev}";
+            double c = (var, lev) switch
+            {
+                ("PRMSL", _) => pa, ("TMP", _) => tK, ("LCDC", _) or ("MCDC", _) => cloud, ("PRATE", _) => rainMmH / 3600,
+                ("CAPE", _) => cape, ("HGT", "cloud ceiling") => ceilingM, ("VIS", _) => visM, ("UGRD", _) => u, ("VGRD", _) => v, _ => 0,
+            };
+            d[k] = Synth(k, (la, lo) => var == "PRMSL" && pressure != null ? pressure(la, lo) : var == "PRMSL" && nanLat is { } nl && Math.Abs(la - nl) < 1 ? double.NaN : c);
+        }
+        return d;
+    }
+
+    public static int Mapping()
+    {
+        int fail = 0;
+        void E(string what, bool ok) { if (!ok) fail++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} real weather: {what}"); }
+        E("TypeOf thresholds (F4Wx defaults)",
+            CC.RealWeather.TypeOf(10, 0) == 1 && CC.RealWeather.TypeOf(12.5, 0) == 2 && CC.RealWeather.TypeOf(50, 5) == 2 &&
+            CC.RealWeather.TypeOf(62.5, 0) == 3 && CC.RealWeather.TypeOf(80, 1.9) == 3 && CC.RealWeather.TypeOf(80, 2) == 4 && CC.RealWeather.TypeOf(20, 10) == 2);
+        string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
+        if (!Directory.Exists(kc)) { Console.WriteLine("SKIP real weather mapping: no BMS Korea Campaign folder"); return fail; }
+        var grid = new TerrainTool.Core.Theater.TheaterConfig { Name = "KTO", SizeKm = 1024, CenterLat = 38.5, CenterLon = 127.5 }.CreateGrid();
+        CC.WeatherMap Map(int ver, Dictionary<string, CC.GribField> w, out CC.RealWeatherResult r)
+        {
+            var b = CC.WeatherBase.Load(kc, null, ver, 59, 59);
+            var m = CC.WeatherMap.NewFrom(b, 2);
+            r = CC.RealWeather.Fill(m, grid, 1024, w, b);
+            return m;
+        }
+        IEnumerable<(int X, int Y)> Cells(CC.WeatherMap m) { for (int y = 0; y < m.Height; y++) for (int x = 0; x < m.Width; x++) yield return (x, y); }
+
+        var m1 = Map(8, Weather(), out var r1);
+        E($"clear sky, 1013 hPa, 15 °C: all Sunny ({string.Join(" ", r1.TypeCounts.Select(k => $"{k.Key}:{k.Value}"))}), pressure 1013, temperature 15",
+            Cells(m1).All(c => m1.Type(c.X, c.Y) == 1 && Math.Abs(m1.Pressure(c.X, c.Y) - 1013) < 0.05 && Math.Abs(m1.Temperature(c.X, c.Y) - 15) < 0.05));
+
+        var m2 = Map(8, Weather(pressure: (la, lo) => 100000 + (la - 33) / 11 * 2000), out _);
+        double north = Enumerable.Range(0, 59).Average(x => m2.Pressure(x, 0)), south = Enumerable.Range(0, 59).Average(x => m2.Pressure(x, 58));
+        E($"pressure rising to the north lands in row 0 (row 0 {north:0.0}, last row {south:0.0})", north > south + 5);
+
+        var m3 = Map(8, Weather(u: 10, v: 0), out var r3);
+        E($"wind from the west 10 m/s: 270° and 19.44 kt at every level (cell 30,30: {m3.WindDir(0, 30, 30):0.0}° {m3.WindSpeed(0, 30, 30):0.00} kt, level 9 {m3.WindDir(9, 30, 30):0.0}°)",
+            Cells(m3).All(c => Enumerable.Range(0, 10).All(l => Math.Abs(m3.WindDir(l, c.X, c.Y) - 270) < 0.5 && Math.Abs(m3.WindSpeed(l, c.X, c.Y) - 19.438) < 0.05)));
+        E($"map drift = mean surface wind ({m3.HeaderExtra[0]}°, {BitConverter.Int32BitsToSingle(m3.HeaderExtra[1]):0.00} kt)",
+            m3.HeaderExtra[0] == 270 && Math.Abs(BitConverter.Int32BitsToSingle(m3.HeaderExtra[1]) - 19.438) < 0.05);
+
+        var m4 = Map(8, Weather(cloud: 100, ceilingM: 6000, visM: 1500), out _);
+        E($"overcast: Poor, base 6000 m -> {m4.GetFloat(23, 5, 5):0} ft, density {m4.GetInt(24, 5, 5)}, size {m4.GetFloat(25, 5, 5)}, visibility {m4.Visibility(5, 5):0.0} km, fog layer {m4.GetFloat(29, 5, 5):0}",
+            m4.Type(5, 5) == 3 && Math.Abs(m4.GetFloat(23, 5, 5) - 19685) < 1 && m4.GetInt(24, 5, 5) == 13 && m4.GetFloat(25, 5, 5) == 0 && Math.Abs(m4.Visibility(5, 5) - 1.5) < 0.01 && Math.Abs(m4.GetFloat(29, 5, 5) - 19685) < 1);
+        var m5 = Map(8, Weather(cloud: 30, ceilingM: 100), out _);
+        E($"low ceiling clamped to 1200 ft ({m5.GetFloat(23, 5, 5):0}), clear visibility 60 km ({m5.Visibility(5, 5):0}), density scattered ({m5.GetInt(24, 5, 5)})",
+            m5.Type(5, 5) == 2 && m5.GetFloat(23, 5, 5) == 1200 && m5.Visibility(5, 5) == 60 && m5.GetInt(24, 5, 5) == 5);
+        var m6 = Map(8, Weather(cloud: 90, rainMmH: 5, cape: 1500), out _);
+        E($"storm: Inclement, towering cumulus {m6.GetInt(26, 5, 5)}, shower {m6.GetInt(27, 5, 5)}", m6.Type(5, 5) == 4 && m6.GetInt(26, 5, 5) == 1 && m6.GetInt(27, 5, 5) == 1);
+        var bFair = CC.WeatherBase.Load(kc, null, 8, 59, 59).Map(2)!;
+        var m7 = Map(8, Weather(cloud: 30), out _);
+        E($"no ceiling: cloud base from the Fair base map ({m7.GetFloat(23, 5, 5):0} ft)", m7.GetFloat(23, 5, 5) == bFair.GetFloat(23, 5, 5));
+
+        var w = Weather(cloud: 70, u: 3, v: -4);
+        var v5 = Map(5, w, out _); var v8 = Map(8, w, out _);
+        E($"v5 and v8: same types, v5 visibility in field 27 ({v5.GetFloat(27, 5, 5):0}), v8 in 28 ({v8.GetFloat(28, 5, 5):0})",
+            Cells(v5).All(c => v5.Type(c.X, c.Y) == v8.Type(c.X, c.Y)) && v5.GetFloat(27, 5, 5) == v8.GetFloat(28, 5, 5) && v5.FieldCount == 28);
+
+        var m9 = Map(8, Weather(nanLat: 38.5), out var r9);
+        var bKept = CC.WeatherBase.Load(kc, null, 8, 59, 59).Map(m9.Type(29, 29))!;
+        E($"cells with no data keep their type's base-map pressure and are reported (cell 29,29 type {m9.Type(29, 29)}, {m9.Pressure(29, 29):0.0} hPa; {string.Join("; ", r9.Notes)})",
+            r9.Notes.Any(n => n.Contains("no data")) && m9.Pressure(29, 29) == bKept.Pressure(29, 29) && m9.Pressure(29, 29) != 1013f);
+        return fail;
+    }
+
     /// <summary>A minimal GRIB2 message: 4 x 3 lat/lon grid (template 3.0), data template drt, no bitmap, no data bits.</summary>
     public static byte[] Message(int drt, int nbits, float reference)
     {
