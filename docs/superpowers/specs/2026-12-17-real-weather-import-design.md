@@ -100,6 +100,21 @@ Per cell: cell centre to lat/lon, then bilinear interpolation on the 0.25° grid
 
 After the import, no smoothing pass (real data is already smooth); type borders follow the data.
 
+## Calibration result (2026-12-17, Task 1)
+
+Open points 1-4 are settled; see `RealWeatherFields.cs` and the field table of the 2026-12-08 design. Source: F4Wx
+(github.com/syn111/f4wx, Apache-2.0), the GRIB-to-fmap converter the BMS manual names, cross-checked with the ranges of
+BMS's own hourly maps. Changes to the table above that follow from it:
+- wind in knots at 0/3k/6k/9k/12k/18k/24k/30k/40k/50k ft; temperature = 2 m value, no sea-level reduction;
+- type rule as F4Wx defaults: cloud = max(low, middle) cover; Inclement if rain >= 2 mm/h and cloud >= 62.5 %;
+  Poor if cloud >= 62.5 %; Fair if cloud >= 12.5 %; else Sunny (visibility no longer decides the type, it only
+  fills the visibility field: fog without cloud stays Sunny/Fair with low visibility);
+- cloud base clamp 1,200-22,000 ft; density from cloud cover in 4 bands (1/5/9/13), at least 9 for Poor/Inclement;
+  size 0 for Poor/Inclement, base-map value otherwise; towering cumulus if CAPE > 1000 J/kg and cloud >= 62.5 %;
+  v8 shower cumulus if towering and rain >= 2 mm/h;
+- header drift (values 3 and 4) = mean 10 m wind of the map, as F4Wx does, so the weather drifts the way it really
+  moves; stratus and contrail header values stay as read.
+
 ## Open points the builder must settle before writing the mapping (each with how)
 
 1. **Wind levels and units.** Which altitudes the 10 wind levels are and whether speeds are kt or km/h. Evidence so

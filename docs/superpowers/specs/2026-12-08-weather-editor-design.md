@@ -77,6 +77,15 @@ When BMS saves a TE whose loaded map was the v5 `Sunny.fmap`, the v8 copy has fi
 
 Field meanings marked "likely" are shown as raw values in the inspector until confirmed; approach A copies them as a block, so their meaning does not change what gets written.
 
+**Confirmed 2026-12-17** (F4Wx `fmap.h`, Apache-2.0, plus the ranges of BMS's own WeatherMapsUpdates maps; see
+`RealWeatherFields.cs`): header 3 = drift heading (int, deg), 4 = drift speed (float, kt), 5 = stratus layer Z Fair,
+6 = stratus layer Z Inclement, 7-10 = contrail layer per type (ft). Fields: 3-12 wind speed in **knots** at 0 (10 m),
+3,000, 6,000, 9,000, 12,000, 18,000, 24,000, 30,000, 40,000, 50,000 ft; 13-22 direction FROM (deg); 23 cumulus base
+(ft MSL); 24 cumulus density (1 few, 5 scattered, 9 broken, 13 overcast); 25 cumulus size (0 congestus .. 5 humilis);
+26 towering cumulus (0/1); v5 27 = visibility (km); v8 27 = shower cumulus (0/1), 28 = visibility (km), 29 = fog layer
+altitude (ft). Temperature is the 2 m air temperature.
+
+
 ### `.twx`
 
 728 bytes in 4.38 (version 8 at offset 0). Compared between TEs saved with *Map Model* (`suwon`, `strike effect`) and with *Deterministic* (`building`):
