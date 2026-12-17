@@ -56,6 +56,24 @@ static class WeatherStats
         return 0;
     }
 
+    /// <summary>CoreTest --gfs-fetch yyyyMMddHH hour lat lon: downloads a few real GFS fields (to the scratch cache) and prints them at a point.</summary>
+    public static int Fetch(string cycle, string hour, string lat, string lon)
+    {
+        var c = DateTime.ParseExact(cycle, "yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+        var src = new CC.GfsSource(Path.Combine(Path.GetTempPath(), "bmssuite-gfs-probe"));
+        var fields = new List<(string, string)> { ("PRMSL", "mean sea level"), ("TMP", "2 m above ground"), ("HGT", "cloud ceiling"), ("VIS", "surface"), ("TCDC", "entire atmosphere"), ("CRAIN", "surface"), ("PRATE", "surface"), ("LCDC", "low cloud layer"), ("MCDC", "middle cloud layer"), ("CAPE", "surface"), ("UGRD", "500 mb") };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = src.FetchAsync(new CC.GfsFile(c, int.Parse(hour)), fields, new Progress<string>(Console.WriteLine), CancellationToken.None).GetAwaiter().GetResult();
+        double la = double.Parse(lat, System.Globalization.CultureInfo.InvariantCulture), lo = double.Parse(lon, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var (k, f) in r.Fields)
+        {
+            int nan = f.Values.Count(float.IsNaN);
+            Console.WriteLine($"{k,-28} at {la},{lo}: {f.At(la, lo),12:0.###}   range {f.Values.Where(v => !float.IsNaN(v)).Min():0.###}..{f.Values.Where(v => !float.IsNaN(v)).Max():0.###}  missing {nan}");
+        }
+        Console.WriteLine($"{r.File.Describe()}, {sw.Elapsed.TotalSeconds:0.0} s");
+        return 0;
+    }
+
     static bool[] IntFields(CC.WeatherMap m)
     {
         var r = new bool[m.FieldCount];

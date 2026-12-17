@@ -6,6 +6,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length == 3 && args[0] == "--weather-orient") return WeatherOrient.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--weather-stats") return WeatherStats.Run(args[1]);
+if (args.Length == 5 && args[0] == "--gfs-fetch") return WeatherStats.Fetch(args[1], args[2], args[3], args[4]);
 if (args.Length == 6 && args[0] == "--weather-storm") return WeatherOrient.Run(args[1], args[2], args[3], (int.Parse(args[4]), int.Parse(args[5])));
 string dataDir = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "Data");
 int fail = 0;
@@ -631,6 +632,7 @@ if (File.Exists(tvtCam)) {
 
 // Real weather import: GRIB2 reader
 fail += RealWeatherTests.Grib();
+fail += RealWeatherTests.Source();
 
 // TE weather map (.fmap): read / write / v5 -> v8, against the BMS files
 {
