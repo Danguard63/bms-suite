@@ -1,4 +1,4 @@
-using CC = TerrainTool.Core.Campaign;
+﻿using CC = TerrainTool.Core.Campaign;
 
 /// <summary>Tests of the real-weather import: GRIB2 reader, GFS source, mapping onto a .fmap.</summary>
 static class RealWeatherTests
@@ -200,11 +200,12 @@ static class RealWeatherTests
         E("TypeOf thresholds (F4Wx defaults)",
             CC.RealWeather.TypeOf(10, 0) == 1 && CC.RealWeather.TypeOf(12.5, 0) == 2 && CC.RealWeather.TypeOf(50, 5) == 2 &&
             CC.RealWeather.TypeOf(62.5, 0) == 3 && CC.RealWeather.TypeOf(80, 1.9) == 3 && CC.RealWeather.TypeOf(80, 2) == 4 && CC.RealWeather.TypeOf(20, 10) == 2);
-        string kc = @"C:\Falcon BMS 4.38\Data\Campaign";
-        var tacs = Directory.Exists(kc) ? Directory.GetFiles(kc, "*.tac").Take(5).ToList() : new List<string>();
+        // BMS is not installed on the build server (GitHub Actions): the rest needs its Korea Campaign folder
+        string kc = Environment.GetEnvironmentVariable("BMS_CAMPAIGN") ?? @"C:\Falcon BMS 4.38\Data\Campaign";
+        if (!Directory.Exists(kc)) { Console.WriteLine("SKIP real weather mapping: no BMS Korea Campaign folder"); return fail; }
+        var tacs = Directory.GetFiles(kc, "*.tac").Take(5).ToList();
         var bad = tacs.Where(t => CC.CampaignDoc.ReadCurrentTime(t) != CC.CampaignDoc.Load(t, _ => null).CurrentTime).ToList();
         E($"ReadCurrentTime matches the full load on {tacs.Count} stock TEs ({string.Join(", ", bad.Select(Path.GetFileName))})", tacs.Count > 0 && bad.Count == 0);
-        if (!Directory.Exists(kc)) { Console.WriteLine("SKIP real weather mapping: no BMS Korea Campaign folder"); return fail; }
         var grid = new TerrainTool.Core.Theater.TheaterConfig { Name = "KTO", SizeKm = 1024, CenterLat = 38.5, CenterLon = 127.5 }.CreateGrid();
         CC.WeatherMap Map(int ver, Dictionary<string, CC.GribField> w, out CC.RealWeatherResult r)
         {
