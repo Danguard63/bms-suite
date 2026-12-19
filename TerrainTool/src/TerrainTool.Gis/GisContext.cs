@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using OSGeo.GDAL;
 using OSGeo.OSR;
@@ -256,7 +256,8 @@ public sealed class GisContext
         {
             "-t_srs", Proj4, "-te", lo, lo, hi, hi, "-ts", n, n,
             "-r", resampling, "-ot", outType, "-of", format, "-multi", "-wo", "NUM_THREADS=ALL_CPUS", "-wm", "1024",
-            "-wo", "INIT_DEST=0", "-overwrite",
+            // with -dstnodata among the extras the empty parts stay no-data instead of 0 m
+            "-wo", extra.Contains("-dstnodata") ? "INIT_DEST=NO_DATA" : "INIT_DEST=0", "-overwrite",
             // sempre i dati a piena risoluzione e campionamento fitto dei bordi: evita buchi ai margini del teatro
             "-ovr", "NONE", "-wo", "SAMPLE_GRID=YES", "-wo", "SAMPLE_STEPS=101", "-wo", "SOURCE_EXTRA=64",
         };

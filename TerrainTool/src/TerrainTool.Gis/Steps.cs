@@ -114,7 +114,7 @@ public sealed class HeightmapStep : ProcessingStep
 {
     public override string Id => "heightmap";
     public override string Name => "Heightmap (DEM)";
-    public override string Description => "Copernicus, ALOS or USGS 3DEP DEM → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
+    public override string Description => "Copernicus, ALOS or USGS 3DEP DEM, plus any GeoTIFF in Sources\\DEM\\Custom on top → theater grid, int16 feet RAW. Replaces Terrain Builder DEM mode; feed it to TB Water DEM mode.";
 
     /// <summary>
     /// 1-degree tiles: Copernicus GLO-30 (GLO-90 where GLO-30 isn't published, e.g. Armenia and Azerbaijan) or ALOS AW3D30 first,
@@ -129,14 +129,80 @@ public sealed class HeightmapStep : ProcessingStep
         ? TerrainTool.Core.Geo.DemTiles.UsgsLayers(ctx.SourceFiles(@"Sources\DEM\USGS1", "*.tif"), ctx.SourceFiles(@"Sources\DEM\USGS13", "*.tif"))
         : new List<string>();
 
-    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 && UsgsTiles(ctx).Count == 0
-        ? "DEM tiles (Copernicus GLO-30/GLO-90, ALOS AW3D30 or USGS 3DEP)" : null;
+    /// <summary>Any GeoTIFF the user put in Sources\DEM\Custom, whatever its name, source, grid or resolution.</summary>
+    private static List<string> CustomTiles(GisContext ctx) =>
+        ctx.SourceFiles(@"Sources\DEM\Custom", "*").Where(TerrainTool.Core.Geo.DemTiles.IsCustomDem).ToList();
+
+    public override string? MissingInputs(GisContext ctx) => Tiles(ctx).Count == 0 && UsgsTiles(ctx).Count == 0 && CustomTiles(ctx).Count == 0
+        ? "DEM tiles (Copernicus GLO-30/GLO-90, ALOS AW3D30, USGS 3DEP or GeoTIFFs in Sources\\DEM\\Custom)" : null;
+
+    const float CustomNoData = -32768;
+
+    /// <summary>
+    /// The custom GeoTIFFs ready for the warp, coarsest first so the finest wins where they overlap. A file with no
+    /// declared no-data gets -9999 (the usual hole value) through a VRT; on a theater with its own warp (which needs WGS84
+    /// sources) a projected file is first turned into a WGS84 VRT. Files with no georeference are left out with a note.
+    /// </summary>
+    private static List<string> PrepareCustom(GisContext ctx, List<string> files, StepResult res)
+    {
+        var sized = new List<(string File, double PixelM)>();
+        int k = 0;
+        foreach (var f in files)
+        {
+            string name = Path.GetFileName(f);
+            using var ds = GisContext.OpenRaster(f);
+            string wkt = ds.GetProjectionRef();
+            var gt = new double[6];
+            ds.GetGeoTransform(gt);
+            if (string.IsNullOrEmpty(wkt) || (gt[1] == 1 && gt[5] == 1))
+            {
+                res.Notes.Add($"Custom DEM {name}: no georeference, left out");
+                continue;
+            }
+            using var sr = new SpatialReference(wkt);
+            bool geo = sr.IsGeographic() == 1;
+            double lat = gt[3] + gt[5] * ds.RasterYSize / 2;
+            double unit = geo ? 1 : sr.GetLinearUnits();
+            double pm = TerrainTool.Core.Geo.DemTiles.PixelMeters(gt[1], gt[5], geo, lat, unit);
+            var band = ds.GetRasterBand(1);
+            band.GetNoDataValue(out double nd, out int hasNd);
+            var mm = new double[2];
+            band.ComputeRasterMinMax(mm, 1);
+            string crs = sr.GetAttrValue(geo ? "GEOGCS" : "PROJCS", 0) ?? "unknown CRS";
+            res.Notes.Add($"Custom DEM {name}: {crs}, {pm:0.#} m pixels, heights {mm[0]:0}..{mm[1]:0} (must be metres above sea level)"
+                          + (hasNd == 0 ? ", no no-data value declared: -9999 taken as holes" : "")
+                          + (!geo && Math.Abs(unit - 1) > 1e-6 ? $", grid unit {sr.GetLinearUnitsName()}: check the heights are metres too" : ""));
+            string use = f;
+            bool needWgs = ctx.Ct != null && !(geo && sr.GetAttrValue("DATUM", 0)?.Contains("WGS", StringComparison.OrdinalIgnoreCase) == true);
+            if (hasNd == 0 || needWgs)
+            {
+                var args = new List<string> { "-of", "VRT" };
+                if (hasNd == 0) { args.Add(needWgs ? "-srcnodata" : "-a_nodata"); args.Add("-9999"); }
+                use = ctx.Work($"custom_dem_{k++}.vrt");
+                if (File.Exists(use)) File.Delete(use);
+                if (needWgs)
+                {
+                    args.AddRange(new[] { "-t_srs", "EPSG:4326", "-r", "bilinear", "-dstnodata", "-9999" });
+                    using var w = Gdal.Warp(use, new[] { ds }, new GDALWarpAppOptions(args.ToArray()), null, null);
+                    if (w == null) throw new IOException("Custom DEM to WGS84 failed: " + f);
+                }
+                else
+                {
+                    using var t = Gdal.wrapper_GDALTranslate(use, ds, new GDALTranslateOptions(args.ToArray()), null, null);
+                    if (t == null) throw new IOException("Custom DEM VRT failed: " + f);
+                }
+            }
+            sized.Add((use, pm));
+        }
+        return TerrainTool.Core.Geo.DemTiles.CoarseToFine(sized);
+    }
 
     public override StepResult Run(GisContext ctx, IProgress<StepProgress> p)
     {
         var res = new StepResult();
         var tiles = Tiles(ctx);
         var usgs = UsgsTiles(ctx);
+        var customFiles = CustomTiles(ctx);
         int n90 = tiles.Count(f => f.Contains("COG_30")), nAlos = tiles.Count(TerrainTool.Core.Geo.DemTiles.IsAlosHeight);
         int n30 = tiles.Count - n90 - nAlos;
         int u13 = usgs.Count(TerrainTool.Core.Geo.DemTiles.IsUsgsThird), u1 = usgs.Count - u13;
@@ -147,8 +213,9 @@ public sealed class HeightmapStep : ProcessingStep
         if (ctx.Project.DemUsgsFirst && usgs.Count == 0)
             res.Notes.Add(@"USGS 3DEP first was chosen but Sources\DEM\USGS13 and USGS1 have no tiles: Copernicus/ALOS only");
         // ALOS marks the few cells it has no height for with -9999: left out of the average instead of pulling it down
-        string vrt;
-        if (usgs.Count == 0)
+        string? vrt = null;
+        if (tiles.Count == 0 && usgs.Count == 0) { }
+        else if (usgs.Count == 0)
             vrt = ctx.BuildVrt(tiles, "dem", p, "Building DEM mosaic", "-srcnodata", "-9999", "-vrtnodata", "-9999");
         else
         {
@@ -163,8 +230,30 @@ public sealed class HeightmapStep : ProcessingStep
                 "-resolution", "highest", "-allow_projection_difference");
         }
         string tmp = ctx.Work($"dem_m_{ctx.N}.tif");
-        int pad = ctx.WarpToTheater(vrt, tmp, ctx.Size, "average", "Float32", "GTiff", p, "Reprojecting DEM", 0, 0.8,
+        double warpEnd = customFiles.Count > 0 ? 0.5 : 0.8;
+        int pad = vrt == null ? -1 : ctx.WarpToTheater(vrt, tmp, ctx.Size, "average", "Float32", "GTiff", p, "Reprojecting DEM", 0, warpEnd,
             "-co", "TILED=YES", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3", "-co", "BIGTIFF=YES");
+        if (vrt == null && File.Exists(tmp)) File.Delete(tmp);
+
+        // custom GeoTIFFs: warped on their own (each at its own resolution, finest last) into a second raster that is
+        // no-data wherever they have nothing, then laid over the base while writing
+        string? tmpC = null;
+        if (customFiles.Count > 0)
+        {
+            var custom = PrepareCustom(ctx, customFiles, res);
+            if (custom.Count > 0)
+            {
+                tmpC = ctx.Work($"dem_custom_{ctx.N}.tif");
+                int padC = ctx.WarpToTheater(string.Join("|", custom), tmpC, ctx.Size, "average", "Float32", "GTiff", p,
+                    "Reprojecting custom DEM", warpEnd, 0.8, "-dstnodata", CustomNoData.ToString(CultureInfo.InvariantCulture),
+                    "-co", "TILED=YES", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3", "-co", "BIGTIFF=YES");
+                pad = pad < 0 ? padC : pad;
+            }
+            res.Notes.Insert(0, $"Custom DEM: {custom.Count} of {customFiles.Count} GeoTIFFs in Sources\\DEM\\Custom used, finest on top"
+                + (tiles.Count + usgs.Count > 0 ? ", the other sources underneath" : ": no other DEM, the rest of the theater stays at 0 m"));
+        }
+        if (pad < 0) throw new InvalidOperationException("No DEM tile could be used (the custom GeoTIFFs have no georeference)");
+        long customUsed = 0;
 
         // metri → piedi, int16, con i limiti del teatro
         string outName = $"{ctx.Theater.Name}_{ctx.N}.RAW";
@@ -178,12 +267,15 @@ public sealed class HeightmapStep : ProcessingStep
             res.Notes.Add(sharpen ? $"Sharpened: {pixelM:0} m pixels average several 30 m DEM pixels, part of the relief given back"
                                   : $"Not sharpened: {pixelM:0} m pixels are about the DEM's own 30 m, nothing to give back");
         int halo = TerrainTool.Core.Geo.HeightSharpen.Halo;
-        using (var ds = GisContext.OpenRaster(tmp))
+        using (var ds = vrt == null ? null : GisContext.OpenRaster(tmp))
+        using (var dsC = tmpC == null ? null : GisContext.OpenRaster(tmpC))
         using (var fs = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 22))
         {
-            var band = ds.GetRasterBand(1);
+            var band = ds?.GetRasterBand(1);
+            var bandC = dsC?.GetRasterBand(1);
             const int rows = 128;
             var raw = new float[size * (rows + 2 * halo)];
+            var rawC = bandC == null ? null : new float[raw.Length];
             var outBuf = new byte[size * rows * 2];
             for (int y = 0; y < size; y += rows)
             {
@@ -191,8 +283,17 @@ public sealed class HeightmapStep : ProcessingStep
                 int h = Math.Min(rows, size - y);
                 // with sharpening the strip carries the rows above and below it that the filter reads
                 int a = sharpen ? Math.Max(0, y - halo) : y, b = sharpen ? Math.Min(size, y + h + halo) : y + h;
-                band.ReadRaster(pad, a + pad, size, b - a, raw, size, b - a, 0, 0);
+                if (band != null) band.ReadRaster(pad, a + pad, size, b - a, raw, size, b - a, 0, 0);
+                else Array.Clear(raw);
                 for (int i = 0; i < size * (b - a); i++) if (!float.IsFinite(raw[i]) || raw[i] <= -1000) raw[i] = 0;
+                if (bandC != null)
+                {
+                    bandC.ReadRaster(pad, a + pad, size, b - a, rawC, size, b - a, 0, 0);
+                    TerrainTool.Core.Geo.DemTiles.Overlay(raw.AsSpan(0, size * (b - a)), rawC.AsSpan(0, size * (b - a)), CustomNoData);
+                    // coverage counted on this strip's own rows only (the sharpen halo rows belong to the strips around it)
+                    for (int i = (y - a) * size, end = i + size * h; i < end; i++)
+                        if (rawC[i] != CustomNoData && float.IsFinite(rawC[i]) && rawC[i] > -1000) customUsed++;
+                }
                 var buf = sharpen ? TerrainTool.Core.Geo.HeightSharpen.Apply(raw, size, b - a, y - a, y - a + h) : raw;
                 for (int i = 0; i < size * h; i++)
                 {
@@ -209,7 +310,10 @@ public sealed class HeightmapStep : ProcessingStep
             }
         }
         GisContext.WriteEnviHeader(dst, size, 2);
+        if (tmpC != null)
+            res.Notes.Insert(1, $"Custom DEM covers {customUsed / ((double)size * size):P1} of the theater");
         // controllo: pixel a quota esattamente 0 nelle prime/ultime righe (buchi di dati ai bordi?)
+        if (vrt != null)
         using (var chk = GisContext.OpenRaster(tmp))
         {
             var band = chk.GetRasterBand(1);

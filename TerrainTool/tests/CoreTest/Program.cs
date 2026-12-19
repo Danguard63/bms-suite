@@ -636,6 +636,7 @@ if (File.Exists(tvtCam)) {
 fail += RealWeatherTests.Grib();
 fail += RealWeatherTests.Source();
 fail += RealWeatherTests.Mapping();
+fail += CustomDemTests.Run();
 
 // TE weather map (.fmap): read / write / v5 -> v8, against the BMS files
 {

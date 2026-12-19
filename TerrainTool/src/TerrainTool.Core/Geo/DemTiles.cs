@@ -63,4 +63,51 @@ public static class DemTiles
     /// </summary>
     public static List<string> UsgsLayers(IEnumerable<string> oneArcSecond, IEnumerable<string> thirdArcSecond) =>
         oneArcSecond.Where(f => IsUsgs(f) && !IsUsgsThird(f)).Concat(thirdArcSecond.Where(IsUsgsThird)).ToList();
+
+    // ───────────── custom DEM folder (Sources\DEM\Custom) ─────────────
+
+    /// <summary>A GeoTIFF in the custom DEM folder, whatever its name. GDAL side files (.aux.xml, .ovr) and partial downloads don't count.</summary>
+    public static bool IsCustomDem(string file)
+    {
+        string ext = Path.GetExtension(file);
+        return ext.Equals(".tif", StringComparison.OrdinalIgnoreCase) || ext.Equals(".tiff", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Pixel size in metres from a geotransform's pixel width and height: degrees for a geographic CRS (scaled at the
+    /// file's latitude), linear units otherwise (metres, or feet via <paramref name="linearUnitM"/>). Geometric mean of the two sides.
+    /// </summary>
+    public static double PixelMeters(double dx, double dy, bool geographic, double centerLat, double linearUnitM)
+    {
+        double x = Math.Abs(dx), y = Math.Abs(dy);
+        if (geographic)
+        {
+            const double mPerDeg = 111320;
+            x *= mPerDeg * Math.Cos(centerLat * Math.PI / 180);
+            y *= mPerDeg;
+        }
+        else { x *= linearUnitM; y *= linearUnitM; }
+        return Math.Sqrt(x * y);
+    }
+
+    /// <summary>Drawing order for the custom files: coarsest first, finest last, so the finer file wins where they overlap.</summary>
+    public static List<string> CoarseToFine(IEnumerable<(string File, double PixelM)> files) =>
+        files.OrderByDescending(f => f.PixelM).ThenBy(f => f.File, StringComparer.OrdinalIgnoreCase).Select(f => f.File).ToList();
+
+    /// <summary>
+    /// Puts the custom heights (metres) over the base row where they have data: not <paramref name="noData"/>, finite and
+    /// above -1000 m (the holes value of several DEMs). Returns how many pixels came from the custom layer.
+    /// </summary>
+    public static int Overlay(Span<float> baseRow, ReadOnlySpan<float> custom, float noData)
+    {
+        int used = 0;
+        for (int i = 0; i < baseRow.Length; i++)
+        {
+            float v = custom[i];
+            if (v == noData || !float.IsFinite(v) || v <= -1000) continue;
+            baseRow[i] = v;
+            used++;
+        }
+        return used;
+    }
 }

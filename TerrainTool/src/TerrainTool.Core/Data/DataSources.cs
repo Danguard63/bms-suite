@@ -171,6 +171,8 @@ public static class DataSources
                 Login = "Yes (USGS, free)", Folder = @"Sources\DEM\SRTM_1", Extensions = new[] { ".tif", ".hgt", ".bil" }, Step = "TB DEM mode" },
         new() { Name = "ALOS AW3D30", Purpose = "30 m heights → theater heightmap when 'ALOS first' is chosen; also fills cells Copernicus doesn't have", Url = "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/",
                 Login = "Yes (JAXA, free)", Folder = @"Sources\DEM\ALOS", Extensions = new[] { ".tif" }, Step = "Heightmap" },
+        new() { Name = "Custom DEM (any GeoTIFF)", Purpose = "Your own heights, e.g. national 1-10 m data: any GeoTIFF, any name, grid or resolution; finer files on top, the other DEM sources fill the rest. Heights in metres above sea level",
+                Url = "", Login = "Your source", Folder = @"Sources\DEM\Custom", Extensions = new[] { ".tif", ".tiff" }, Step = "Heightmap" },
     };
 
     /// <summary>

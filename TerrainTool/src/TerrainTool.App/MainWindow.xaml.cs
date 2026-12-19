@@ -724,7 +724,10 @@ public partial class MainWindow : Window
 
     private void OnOpenSourceUrl(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is SourceRow r) OpenUrl(r.Source.Url);
+        if ((sender as FrameworkElement)?.Tag is not SourceRow r) return;
+        // the custom DEM folder has no website: the button opens the folder instead
+        if (string.IsNullOrEmpty(r.Source.Url)) OnOpenSourceFolder(sender, e);
+        else OpenUrl(r.Source.Url);
     }
 
     private void OnOpenSourceFolder(object sender, RoutedEventArgs e)
