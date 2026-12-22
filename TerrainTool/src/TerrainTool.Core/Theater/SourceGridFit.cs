@@ -41,7 +41,7 @@ public static class SourceGridFit
         string oldCamp = Path.Combine(p.OldTheaterFolder, "Campaign", "CampObjData.XML");
         string targets = Path.Combine(p.ProjectFolder, "airbase_targets.csv");
         if (!File.Exists(oldCamp)) { log.Add($"Not found: {oldCamp}"); return res; }
-        if (!File.Exists(targets)) { log.Add("No airbase_targets.csv in the project: it lists the real runways (made by the project's airbase step, or 'Real runways from OpenStreetMap')"); return res; }
+        if (!File.Exists(targets)) { log.Add("No airbase_targets.csv in the project: it lists the real runways. 'Runways from the airbase list…' makes it from the airbases of Terrain Tool's tab 2."); return res; }
 
         var old = new Dictionary<int, (string Name, int Ocd, double H, double N, double E)>();
         foreach (Match m in Regex.Matches(File.ReadAllText(oldCamp), @"<CampObj CampId=""(\d+)"">(.*?)</CampObj>", RegexOptions.Singleline))
@@ -82,13 +82,51 @@ public static class SourceGridFit
                     on = o.N + r.X * ch - r.Y * sh; oe = o.E + r.X * sh + r.Y * ch; fromRunway = true;
                 }
             }
-            string src = cNote >= 0 && cNote < f.Length && f[cNote].StartsWith("OSM", StringComparison.OrdinalIgnoreCase) ? "OpenStreetMap"
-                       : "OurAirports" + (cIcao >= 0 && cIcao < f.Length && f[cIcao].Trim().Length > 0 ? " " + f[cIcao].Trim() : "");
+            string src = AirbaseTargets.SourceLabel(cNote >= 0 && cNote < f.Length ? f[cNote] : "", cIcao >= 0 && cIcao < f.Length ? f[cIcao] : "");
             res.Add(new Pair(id, o.Name, on, oe, (la1 + la2) / 2, (lo1 + lo2) / 2, src, fromRunway));
         }
         log.Add($"{res.Count} airbases with an old position and a real runway ({res.Count(x => x.FromRunway)} from the old main runway, the others from the objective's centre)"
                 + (noOld > 0 ? $"; {noOld} rows of airbase_targets.csv not in the old add-on's CampObjData" : ""));
         return res;
+    }
+
+    /// <summary>What to start from: the degree, the pairs out of line to leave out, the leave-one-out miss of the others, and that of the other degrees.</summary>
+    public sealed record Advice(int Degree, List<Pair> Out, double LooM, List<(int Degree, double LooM)> Others);
+
+    /// <summary>
+    /// For each degree the pairs allow: leaves out those that miss by over 3 times the median (and 500 m), fitting again until
+    /// nothing changes; then the degree whose leave-one-out is lowest, a higher one only when clearly better (10%). With few
+    /// pairs, or when over a third would go, none is left out: there is no telling which are wrong. Null with too few pairs.
+    /// </summary>
+    public static Advice? Recommend(IReadOnlyList<Pair> pairs, double baseLat, double baseLon)
+    {
+        var all = new List<(int Degree, List<Pair> Out, double Loo)>();
+        foreach (int d in new[] { 1, 2, 3 })
+        {
+            if (pairs.Count < MinPairs(d)) continue;
+            try
+            {
+                var use = pairs.ToList();
+                for (int i = 0; i < 20 && pairs.Count >= MinPairs(d) + 3; i++)
+                {
+                    var w = Fit(use, d, baseLat, baseLon, false).Warp;
+                    var miss = pairs.Select(q => Miss(w, q)).ToList();
+                    double limit = Math.Max(500, 3 * miss.Order().ElementAt(miss.Count / 2));
+                    var next = pairs.Where((_, k) => miss[k] <= limit).ToList();
+                    if (next.Count < Math.Max(MinPairs(d), pairs.Count * 2 / 3)) { use = pairs.ToList(); break; }
+                    if (next.SequenceEqual(use)) break;
+                    use = next;
+                }
+                if (Fit(use, d, baseLat, baseLon).LeaveOneOutRmsM is double loo) all.Add((d, pairs.Except(use).ToList(), loo));
+            }
+            catch (InvalidOperationException) { }   // pairs in a line or too close: this degree can't be fitted
+        }
+        if (all.Count == 0) return null;
+        var best = all[0];
+        foreach (var a in all.Skip(1)) if (a.Loo < best.Loo * 0.9) best = a;
+        // on a perfect fit the figures are rounding noise: the lowest degree under a metre is the one
+        if (all.FirstOrDefault(a => a.Loo < 1) is { Degree: > 0 } exact) best = exact;
+        return new Advice(best.Degree, best.Out, best.Loo, all.Where(a => a.Degree != best.Degree).Select(a => (a.Degree, a.Loo)).ToList());
     }
 
     /// <summary>

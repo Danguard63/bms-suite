@@ -2,6 +2,7 @@
 using System.Text.RegularExpressions;
 using TerrainTool.Core.Dds;
 using TerrainTool.Core.Project;
+using TerrainTool.Core.Theater;
 
 namespace TerrainTool.Core.Editor;
 
@@ -1265,7 +1266,7 @@ public sealed class EditorData
             // direzione geografica (vera) sulla sfera, dalla prima testata alla seconda
             double p1 = la1 * Math.PI / 180, p2 = la2 * Math.PI / 180, dl = (lo2 - lo1) * Math.PI / 180;
             double trueHdg = (Math.Atan2(Math.Sin(dl) * Math.Cos(p2), Math.Cos(p1) * Math.Sin(p2) - Math.Sin(p1) * Math.Cos(p2) * Math.Cos(dl)) * 180 / Math.PI + 360) % 360;
-            string src = cNote >= 0 && cNote < f.Length && f[cNote].StartsWith("OSM", StringComparison.OrdinalIgnoreCase) ? "OpenStreetMap" : "OurAirports" + (cIcao >= 0 && cIcao < f.Length && f[cIcao].Length > 0 ? " " + f[cIcao] : "");
+            string src = AirbaseTargets.SourceLabel(cNote >= 0 && cNote < f.Length ? f[cNote] : "", cIcao >= 0 && cIcao < f.Length ? f[cIcao] : "");
             o.Real = ((n1 + n2) / 2 * ft, (e1 + e2) / 2 * ft, mapHdg, trueHdg, Math.Sqrt((e2 - e1) * (e2 - e1) + (n2 - n1) * (n2 - n1)) * ft, src);
         }
     }

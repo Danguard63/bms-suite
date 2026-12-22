@@ -75,6 +75,20 @@ public static class OsmRunways
         return res;
     }
 
+    /// <summary>Rows of airbase_targets.csv that AddMissingTargetsAsync wrote (note "OSM runway …") and does again at the next run.</summary>
+    public static bool IsRedoneNote(string note) => note.StartsWith("OSM", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The runway to use near a place: long and near, length less 300 m per km of distance (a main runway at 5 km beats a short
+    /// one at 1 km). Null when none of at least <paramref name="minLenM"/> is within the radius.
+    /// </summary>
+    public static (OsmRunway R, double Dist)? PickNear(IEnumerable<OsmRunway> osm, double lat, double lon, double radiusKm, double minLenM)
+    {
+        double Km(double a2, double o2) { double y = (lat - a2) * 111.195, x = (lon - o2) * 111.195 * Math.Cos(lat * Math.PI / 180); return Math.Sqrt(x * x + y * y); }
+        var near = osm.Select(r => (R: r, Dist: Km((r.LeLat + r.HeLat) / 2, (r.LeLon + r.HeLon) / 2))).Where(t => t.Dist <= radiusKm && t.R.LengthM >= minLenM).ToList();
+        return near.Count == 0 ? null : near.MaxBy(t => t.R.LengthM - 300 * t.Dist);
+    }
+
     /// <summary>
     /// Per ogni base (tipo airbase/airstrip, non incrocio) senza riga in airbase_targets.csv: la pista OSM piu' lunga tra quelle
     /// dell'aeroporto piu' vicino (entro <paramref name="radiusKm"/> dal centro della pista principale della base), aggiunta al file.
@@ -91,7 +105,7 @@ public static class OsmRunways
         // le righe messe da OpenStreetMap in un giro precedente si rifanno (quelle di OurAirports o scritte a mano restano)
         int cNote = head.IndexOf("note");
         int before = lines.Count;
-        lines = lines.Take(1).Concat(lines.Skip(1).Where(l => { var f = l.Split(';'); return !(cNote >= 0 && f.Length > cNote && f[cNote].StartsWith("OSM", StringComparison.OrdinalIgnoreCase)); })).ToList();
+        lines = lines.Take(1).Concat(lines.Skip(1).Where(l => { var f = l.Split(';'); return !(cNote >= 0 && f.Length > cNote && IsRedoneNote(f[cNote])); })).ToList();
         int redo = before - lines.Count;
         var have = lines.Skip(1).Select(l => l.Split(';')).Where(f => f.Length > cId && int.TryParse(f[cId], NumberStyles.Integer, Ci, out _))
             .Select(f => int.Parse(f[cId], Ci)).ToHashSet();
@@ -134,13 +148,9 @@ public static class OsmRunways
         var add = new List<string>();
         foreach (var (o, la, lo, hdg, lenM) in todo)
         {
-            double Km(double a1, double o1, double a2, double o2) { double y = (a1 - a2) * 111.195, x = (o1 - o2) * 111.195 * Math.Cos(a1 * Math.PI / 180); return Math.Sqrt(x * x + y * y); }
             // piste troppo corte (piste per elicotteri, aviosuperfici vicine) non contano: almeno 1200 m o meta' della pista del gioco
             double minLen = lenM > 0 ? Math.Min(1200, lenM * 0.5) : 800;
-            var near = osm.Select(r => (R: r, Dist: Km(la, lo, (r.LeLat + r.HeLat) / 2, (r.LeLon + r.HeLon) / 2))).Where(t => t.Dist <= radiusKm && t.R.LengthM >= minLen).ToList();
-            if (near.Count == 0) { log.Add($"   {o.Name}: no runway in OSM within {radiusKm:0} km, left as it is"); continue; }
-            // la pista lunga e vicina: lunghezza meno 300 m per km di distanza (una pista principale a 5 km batte una corta a 1 km)
-            var best = near.OrderByDescending(t => t.R.LengthM - 300 * t.Dist).First();
+            if (PickNear(osm, la, lo, radiusKm, minLen) is not { } best) { log.Add($"   {o.Name}: no runway in OSM within {radiusKm:0} km, left as it is"); continue; }
             var r = best.R;
             var (te1, tn1) = grid.ToTheater(r.LeLat, r.LeLon); var (te2, tn2) = grid.ToTheater(r.HeLat, r.HeLon);
             double osmHdg = Math.Atan2(te2 - te1, tn2 - tn1) * 180 / Math.PI;   // nel sistema del teatro, come la pista del gioco

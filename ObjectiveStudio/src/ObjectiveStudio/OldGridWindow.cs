@@ -29,6 +29,8 @@ public sealed class OldGridWindow : Window
         HeadersVisibility = DataGridHeadersVisibility.Column, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
     private readonly ComboBox _degree = new() { Width = 300, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly Button _fromList = new() { Content = "Runways from the airbase list…", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
+        ToolTip = "Makes airbase_targets.csv: pairs the old airbases with those of Terrain Tool's tab 2 (real coordinates) and takes their runways from OpenStreetMap. Works however far the old add-on is shifted" };
     private readonly Button _fit = new() { Content = "Fit", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
         ToolTip = "Fit again with the ticked airbases and the chosen degree" };
     private readonly Button _save = new() { Content = "Save as old grid", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0) };
@@ -79,7 +81,7 @@ public sealed class OldGridWindow : Window
         var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
         top.Children.Add(new TextBlock { Text = "Grid ", VerticalAlignment = VerticalAlignment.Center });
         top.Children.Add(_degree);
-        foreach (var b in new[] { _fit, _save, _saveRun, _remove }) top.Children.Add(b);
+        foreach (var b in new[] { _fit, _save, _saveRun, _remove, _fromList }) top.Children.Add(b);
 
         var help = new TextBlock
         {
@@ -97,17 +99,6 @@ public sealed class OldGridWindow : Window
         root.Children.Add(_grid);
         Content = root;
 
-        var log = new List<string>();
-        var pairs = SourceGridFit.PairsFromProject(p, log);
-        var grid = p.Theater.CreateGrid();
-        _rows = pairs.Select(x =>
-        {
-            var (e, n) = grid.ToTheater(x.Lat, x.Lon);
-            double dx = e - x.OldEastFt * FtToM, dy = n - x.OldNorthFt * FtToM;
-            return new Row { P = x, ShiftKm = Math.Sqrt(dx * dx + dy * dy) / 1000 };
-        }).OrderByDescending(r => r.ShiftKm).ToList();
-        _grid.ItemsSource = _rows;
-
         foreach (var d in new[] { 1, 2, 3 })
             _degree.Items.Add(new ComboBoxItem { Tag = d, Content = d switch { 1 => "Degree 1: shift, rotation, scale", 2 => "Degree 2: also bends", _ => "Degree 3: bends more" } + $" (≥{SourceGridFit.MinPairs(d)} bases)" });
         _degree.SelectedIndex = 0;
@@ -116,44 +107,57 @@ public sealed class OldGridWindow : Window
         _saveRun.Click += async (_, _) => { if (Save() && RunObjects != null) { Close(); await RunObjects(); } };
         _remove.Click += (_, _) => RemoveGrid();
 
-        string now = p.Theater.SourceGeoref is { } s ? $"The project already has an old grid: {s.Description}. " : "No old grid yet: Run Objects reads the old add-on as this theater's grid. ";
+        _fromList.Click += (_, _) =>
+        {
+            var w = new AirbaseMatchWindow(_p) { Owner = this };
+            w.ShowDialog();
+            if (w.Written) LoadPairs();
+        };
+        _degree.SelectionChanged += (_, _) => { if (!_loading) DoFit(); };
+
         if (p.Theater.Warp != null && p.Theater.SourceGeoref == null)
         {
             _status.Text = "This project's terrain is still built on the old theater's own grid (Theater.Warp): the old add-on's positions are already right. Nothing to fit.";
-            foreach (var b in new[] { _fit, _save, _saveRun, _remove }) b.IsEnabled = false;
+            foreach (var b in new[] { _fit, _save, _saveRun, _remove, _fromList }) b.IsEnabled = false;
             _degree.IsEnabled = false;
             return;
         }
+        _remove.IsEnabled = p.Theater.SourceGeoref != null;
+        LoadPairs();
+    }
+
+    private bool _loading;
+
+    /// <summary>Reads the airbase pairs (again after airbase_targets.csv changes), picks the recommended degree and fits.</summary>
+    private void LoadPairs()
+    {
+        var log = new List<string>();
+        var pairs = SourceGridFit.PairsFromProject(_p, log);
+        var grid = _p.Theater.CreateGrid();
+        _rows = pairs.Select(x =>
+        {
+            var (e, n) = grid.ToTheater(x.Lat, x.Lon);
+            double dx = e - x.OldEastFt * FtToM, dy = n - x.OldNorthFt * FtToM;
+            return new Row { P = x, ShiftKm = Math.Sqrt(dx * dx + dy * dy) / 1000 };
+        }).OrderByDescending(r => r.ShiftKm).ToList();
+        _grid.ItemsSource = _rows;
+
+        string now = _p.Theater.SourceGeoref is { } s ? $"The project already has an old grid: {s.Description}. " : "No old grid yet: Run Objects reads the old add-on as this theater's grid. ";
         _status.Text = now + string.Join(" ", log);
         if (_rows.Count > 0)
             _status.Text += $" Shift now: median {Median(_rows.Select(r => r.ShiftKm)):0.00} km, largest {_rows.Max(r => r.ShiftKm):0.00} km.";
-        _remove.IsEnabled = p.Theater.SourceGeoref != null;
-        // start on the degree that predicts left-out airbases best
-        if (Best() is { } best)
+        // start on the degree that predicts left-out airbases best, without the airbases that are out of line with the others
+        if (SourceGridFit.Recommend(pairs, _p.Theater.CenterLat, _p.Theater.CenterLon) is { } best)
         {
+            _loading = true;
             _degree.SelectedIndex = best.Degree - 1;
-            _status.Text += $" Recommended: degree {best.Degree} (leave one out {best.Loo:0} m" +
-                            string.Concat(best.Others.Select(o => $"; degree {o.Degree}: {o.Loo:0} m")) + ").";
+            _loading = false;
+            foreach (var r in _rows) r.Use = !best.Out.Contains(r.P);
+            _status.Text += $" Recommended: degree {best.Degree} (leave one out {best.LooM:0} m" +
+                            string.Concat(best.Others.Select(o => $"; degree {o.Degree}: {o.LooM:0} m")) + ")." +
+                            (best.Out.Count > 0 ? $" {best.Out.Count} airbases are out of line with the others and start unticked: wrong airport or runway, or misplaced in the old add-on." : "");
         }
-        _degree.SelectionChanged += (_, _) => DoFit();
         DoFit();
-    }
-
-    /// <summary>Degree with the lowest leave-one-out miss among those the ticked airbases allow.</summary>
-    private (int Degree, double Loo, List<(int Degree, double Loo)> Others)? Best()
-    {
-        var use = _rows.Where(r => r.Use).Select(r => r.P).ToList();
-        var all = new List<(int Degree, double Loo)>();
-        foreach (int d in new[] { 1, 2, 3 })
-        {
-            if (use.Count < SourceGridFit.MinPairs(d)) continue;
-            try { if (SourceGridFit.Fit(use, d, _p.Theater.CenterLat, _p.Theater.CenterLon).LeaveOneOutRmsM is double l) all.Add((d, l)); } catch { }
-        }
-        if (all.Count == 0) return null;
-        // a higher degree only when it is clearly better (10%): fewer bends extrapolate more safely beyond the airbases
-        var best = all[0];
-        foreach (var a in all.Skip(1)) if (a.Loo < best.Loo * 0.9) best = a;
-        return (best.Degree, best.Loo, all.Where(a => a.Degree != best.Degree).ToList());
     }
 
     private static double Median(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a.Length % 2 == 1 ? a[a.Length / 2] : (a[a.Length / 2 - 1] + a[a.Length / 2]) / 2; }
@@ -168,7 +172,9 @@ public sealed class OldGridWindow : Window
         int deg = Degree;
         if (use.Count < SourceGridFit.MinPairs(deg))
         {
-            _summary.Text = $"Degree {deg} needs at least {SourceGridFit.MinPairs(deg)} ticked airbases ({use.Count} ticked).";
+            _summary.Text = _rows.Count == 0
+                ? "No airbase to fit yet: click 'Runways from the airbase list…' to pair the old airbases with the real ones. The line below says what is missing."
+                : $"Degree {deg} needs at least {SourceGridFit.MinPairs(deg)} ticked airbases ({use.Count} ticked).";
             _summary.Foreground = Brushes.DarkRed;
             _save.IsEnabled = _saveRun.IsEnabled = false;
             _grid.Items.Refresh();

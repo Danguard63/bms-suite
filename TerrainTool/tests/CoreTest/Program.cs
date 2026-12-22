@@ -5,6 +5,8 @@ using CC = TerrainTool.Core.Campaign;
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length == 3 && args[0] == "--weather-orient") return WeatherOrient.Run(args[1], args[2]);
+// one group only: CoreTest --airbase-targets
+if (args.Length == 1 && args[0] == "--airbase-targets") return AirbaseTargetsTests.Run() == 0 ? 0 : 1;
 if (args.Length == 2 && args[0] == "--weather-stats") return WeatherStats.Run(args[1]);
 if (args.Length >= 2 && args[0] == "--gfs-scan") return WeatherStats.Scan(args[1..]);
 if (args.Length == 3 && args[0] == "--gfs-korea") return WeatherStats.Korea(args[1], args[2]);
@@ -637,6 +639,7 @@ fail += RealWeatherTests.Grib();
 fail += RealWeatherTests.Source();
 fail += RealWeatherTests.Mapping();
 fail += CustomDemTests.Run();
+fail += AirbaseTargetsTests.Run();
 
 // TE weather map (.fmap): read / write / v5 -> v8, against the BMS files
 {

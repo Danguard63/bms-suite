@@ -37,7 +37,7 @@ public static class AirbaseAlignment
         var rw = d.MainRunway(o);
         if (o.Real is not { } real)
             return new Row(o, Level.NoData, "", null, null, null, null, rw is Runway r0 ? r0.Len * FtToM : null, null, null,
-                           "no real runway in airbase_targets.csv: run 'Real runways from OpenStreetMap' or type it in tab 2");
+                           "no real runway in airbase_targets.csv: run 'Real runways from OpenStreetMap', or 'Runways from the airbase list' in Old grid from airbases");
         if (rw is not Runway r)
             return new Row(o, Level.NoData, real.Source, null, null, null, null, null, real.LenFt * FtToM, null, "the layout has no runway");
 
