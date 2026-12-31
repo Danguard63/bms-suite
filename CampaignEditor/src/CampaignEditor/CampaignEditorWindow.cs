@@ -692,6 +692,7 @@ public sealed class CampaignEditorWindow : Window
         string kind = u.Kind switch { UnitKind.Battalion => "Bn", UnitKind.Brigade => "Bde", UnitKind.Squadron => "Sqn", UnitKind.TaskForce => "TF", UnitKind.Flight => "Flight", UnitKind.Package => "Package", _ => "" };
         string label = $"{kind} {u.NameId}" + (type.Length > 0 ? " – " + type : "");
         if (u.IsGround) label += $"  [{CampUnit.OrdersName(u.Orders)}{(_doc?.Units?.IsHeld(u) == true ? ", hold" : "")}]";
+        else if (u.Kind == UnitKind.TaskForce && _doc?.Units is { } uf) label += uf.IsHeld(u) ? "  [hold]" : "";
         return label;
     }
 
@@ -1508,6 +1509,46 @@ public sealed class CampaignEditorWindow : Window
             : "The campaign HQ will replace these orders during the war. To keep yours, switch Set by HQ off."));
     }
 
+    /// <summary>The theater's .thr (land and water per km²), read once; null if there is none.</summary>
+    private TheaterCells? Cells()
+    {
+        if (_cellsRead) return _cells;
+        _cellsRead = true;
+        try
+        {
+            string? camp = _ws.Project != null ? ProjectInstall.TargetCampaign(_ws.Project) : _ws.BmsTheater?.CampaignDir;
+            var f = _ws.SearchDirs().Append(camp ?? "").Where(Directory.Exists).SelectMany(x => Directory.EnumerateFiles(x, "*.thr")).FirstOrDefault();
+            if (f != null) _cells = TheaterCells.Read(f);
+        }
+        catch { }                                    // no route check without a readable file
+        return _cells;
+    }
+    private TheaterCells? _cells;
+    private bool _cellsRead;
+
+    /// <summary>What the ships do: hold, their route, or BMS's own patrol.</summary>
+    private void ShowShipOrders(CampUnit u)
+    {
+        var uf = _doc!.Units!; var ed = new UnitEditor(_doc, _db); bool held = uf.IsHeld(u); var port = ed.PortAt(u);
+        void Do((Action? Undo, int Count, string? Error) r, string text)
+        {
+            if (r.Error != null) { MessageBox.Show(this, r.Error, Title); return; }
+            if (r.Undo == null) return;
+            UnitsChanged(r.Undo, u); _status.Text = $"{UnitLabel(u)}: {text}.";
+        }
+        Button B(string t, bool on, string tip, Action a) { var b = new Button { Content = t, IsEnabled = on, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 6, 0), ToolTip = tip }; b.Click += (_, _) => a(); return b; }
+        var sp = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
+        sp.Children.Add(B("Hold position", !held, "The ships stay where they are now, for example as air defense of an area. Move them on the map and they hold the new place. It replaces their route.", () => Do(ed.Hold(new[] { u }), "holds its position")));
+        sp.Children.Add(B("BMS patrol", u.NumWaypoints > 0, "Removes the hold or the route: BMS chooses where the ships go.", () => Do(ed.ShipPatrol(new[] { u }), "left to BMS")));
+        _props.Children.Add(sp);
+        var stop = !held && port == null && u.NumWaypoints > 0 && Cells() is { } cells ? UnitEditor.RouteStop(u, cells) : null;
+        _props.Children.Add(Note(held ? "Holds its position."
+            : port != null ? $"In port ({port.Name}): BMS keeps the ships here" + (u.NumWaypoints > 0 ? " and does not follow the route. To sail, start more than 1 km from the port." : ", no orders needed.")
+            : stop is { } at ? $"BMS will stop these ships at grid {at.X}, {at.Y}: their route passes less than 2 km from land there. Keep the whole route further out."
+            : u.NumWaypoints > 0 ? $"Follows its route in straight lines ({u.NumWaypoints} waypoints): keep them on open water, BMS does not go around land."
+            : "No orders: BMS decides, usually a patrol around this place."));
+    }
+
     private void ShowUnit(CampUnit u)
     {
         var d = _doc!;
@@ -1530,6 +1571,7 @@ public sealed class CampaignEditorWindow : Window
             };
             _props.Children.Add(Row("Orders", ord));
             if (u.IsGround && ReferenceEquals(_unitDb, _db)) ShowCommand(u);
+            if (u.Kind == UnitKind.TaskForce) ShowShipOrders(u);
         }
         if (u.Kind == UnitKind.Squadron && u.TexSetAt != 0)
         {
@@ -2474,7 +2516,10 @@ public sealed class CampaignMap : FrameworkElement
                         break;
                     }
                     case UnitKind.Squadron: Triangle(dc, fill, pen, p, s); break;
-                    case UnitKind.TaskForce: UnitSymbols.DrawNaval(dc, p, s, Symbol(u.Type - 100).Icon, fill, pen, dpi, NatoIcons ? Aff(u.Owner) : 0); break;
+                    case UnitKind.TaskForce:
+                        UnitSymbols.DrawNaval(dc, p, s, Symbol(u.Type - 100).Icon, fill, pen, dpi, NatoIcons ? Aff(u.Owner) : 0);
+                        if (s >= 7 && d.Units.IsHeld(u)) Padlock(dc, new Point(p.X + s * 1.9, p.Y - s * 1.3));
+                        break;
                 }
             }
             // unita' scelta: obiettivo assegnato, brigata e battaglioni

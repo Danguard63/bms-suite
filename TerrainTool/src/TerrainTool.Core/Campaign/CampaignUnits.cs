@@ -375,13 +375,16 @@ public sealed class UniFile
     /// cell and one waypoint there. BMS moves a ground unit only when the destination is another cell; a unit off the HQ without any waypoint
     /// gets new orders as soon as it is clicked on the BMS map, hence the waypoint.
     /// </summary>
-    public bool IsHeld(CampUnit u) => u.IsGround && (u.UnitFlags & HoldFlags) == 0x80 && u.NumWaypoints == 1 && Dest(u) == (u.X + 1, u.Y + 1);
+    public bool IsHeld(CampUnit u) => u.Kind == UnitKind.TaskForce ? u.NumWaypoints == 1 && ActiveWaypoint(u) == 1 && (u.Waypoints[0].Flags & WpHold) != 0 && u.Waypoints[0].X == u.X && u.Waypoints[0].Y == u.Y
+        : u.IsGround && (u.UnitFlags & HoldFlags) == 0x80 && u.NumWaypoints == 1 && Dest(u) == (u.X + 1, u.Y + 1);
     private const int HoldFlags = 0x80 | 0x8 | 0x1000000, MovingFlags = 0x400 | 0x200000;   // moving, retreating (BMS SetMoving, SetRetreating)
 
     /// <summary>Makes the unit hold its place, with the bytes BMS itself writes for a battalion that stays in a TE. False = file too old (before version 100).</summary>
     public bool HoldHere(CampUnit u)
     {
-        if (!u.IsGround || Version < 100) return false;
+        if (Version < 100) return false;
+        if (u.Kind == UnitKind.TaskForce) { SetShipRoute(u, new[] { (u.X, u.Y) }); return true; }
+        if (!u.IsGround) return false;
         SetUnitFlags(u, (u.UnitFlags & ~(HoldFlags | MovingFlags)) | 0x80);
         SetDest(u, u.X + 1, u.Y + 1);
         int tactic = u.Start + u.CargoAt + 8 + 2;                   // after cargo_id, moved, losses
@@ -397,6 +400,29 @@ public sealed class UniFile
         BitConverter.TryWriteBytes(rec.AsSpan(u.NameIdAt - 2, 2), (ushort)1);   // current_wp
         ReplaceRecord(u, rec);
         return true;
+    }
+
+    // ---- ships ----
+    // At the last waypoint of a route the ships stay only with the hold flag; else BMS drops the route and gives them its own patrol.
+    private const uint WpTurn = 0x10, WpHold = 0x800;
+
+    /// <summary>The waypoint the unit is going to, from 1; 0 = none.</summary>
+    public int ActiveWaypoint(CampUnit u) => Version >= 71 ? BitConverter.ToUInt16(Data, u.Start + u.NameIdAt - 2) : Data[u.Start + u.NameIdAt - 1];
+
+    /// <summary>Writes the route of a task force (places on the grid); it stays at the last one.</summary>
+    public void SetShipRoute(CampUnit u, IReadOnlyList<(int X, int Y)> places)
+    {
+        if (u.Kind != UnitKind.TaskForce || Version < 100 || places.Count == 0) return;
+        ClearWaypoints(u); const int size = 18;                      // no depart time, no target
+        var src = Data.AsSpan(u.Start, u.End - u.Start); var rec = new byte[src.Length + size * places.Count];
+        src[..u.WpEnd].CopyTo(rec); src[u.WpEnd..].CopyTo(rec.AsSpan(u.WpEnd + size * places.Count));
+        for (int i = 0; i < places.Count; i++)
+        {
+            var wp = rec.AsSpan(u.WpEnd + size * i, size); BitConverter.TryWriteBytes(wp[1..], (short)places[i].X); BitConverter.TryWriteBytes(wp[3..], (short)places[i].Y);
+            BitConverter.TryWriteBytes(wp[14..], i == places.Count - 1 ? WpTurn | WpHold : WpTurn);
+        }
+        BitConverter.TryWriteBytes(rec.AsSpan(u.WpCountAt, 2), (ushort)places.Count); BitConverter.TryWriteBytes(rec.AsSpan(u.NameIdAt - 2, 2), (ushort)1);
+        ReplaceRecord(u, rec);
     }
 
     public void SetOwner(CampUnit u, byte owner) { Data[u.Start + u.OwnerAt] = owner; u.Owner = owner; }

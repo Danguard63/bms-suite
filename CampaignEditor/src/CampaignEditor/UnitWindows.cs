@@ -204,8 +204,8 @@ public sealed class UnitListWindow : Window
         left.Children.Add(UnitText.Btn("Add battalion…", () => AddUnit?.Invoke(UnitKind.Battalion), "Opens the battalions & brigades table"));
         left.Children.Add(UnitText.Btn("Add brigade…", () => AddUnit?.Invoke(UnitKind.Brigade), "Opens the battalions & brigades table"));
         left.Children.Add(UnitText.Btn("Flyable aircraft…", FlyableAircraft, "Which aircraft the players can fly: 'Human Cont' on all the squadrons of the ticked types (F-16 squadrons are always flyable)"));
-        left.Children.Add(new TextBlock { Text = "Selected ground units", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
-        left.Children.Add(UnitText.Btn("Hold position", () => Command(null), "The selected battalions stay where they are: off the campaign HQ, no route (a brigade with its battalions). Ctrl or Shift + click selects several rows"));
+        left.Children.Add(new TextBlock { Text = "Selected units", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
+        left.Children.Add(UnitText.Btn("Hold position", () => Command(null), "The selected battalions and task forces stay where they are: no route, battalions off the campaign HQ (a brigade with its battalions). Ctrl or Shift + click selects several rows"));
         left.Children.Add(UnitText.Btn("Keep my orders", () => Command(false), "Set by HQ off: the campaign AI no longer changes their orders, objective and route, and they never withdraw"));
         left.Children.Add(UnitText.Btn("Give back to HQ", () => Command(true), "Set by HQ on: the campaign AI commands them again; those that held their place get their assigned objective back as destination"));
         left.Children.Add(new TextBlock { Text = "Repairs", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
@@ -354,8 +354,8 @@ public sealed class UnitListWindow : Window
     /// <summary>null = hold position, true / false = Set by HQ on / off, for the ground units among the selected rows.</summary>
     private void Command(bool? byHq)
     {
-        var units = _grid.SelectedItems.OfType<Row>().Select(r => r.U).Where(u => u.IsGround).ToList();
-        if (units.Count == 0) { MessageBox.Show(this, "Select one or more battalions or brigades in the list first (Ctrl or Shift + click).", Title); return; }
+        var units = _grid.SelectedItems.OfType<Row>().Select(r => r.U).Where(u => u.IsGround || byHq == null && u.Kind == UnitKind.TaskForce).ToList();
+        if (units.Count == 0) { MessageBox.Show(this, byHq == null ? "Select one or more battalions, brigades or task forces in the list first (Ctrl or Shift + click)." : "Select one or more battalions or brigades in the list first (Ctrl or Shift + click).", Title); return; }
         var (undo, n, err) = byHq == null ? _ed.Hold(units) : _ed.SetByHq(units, byHq.Value);
         if (err != null) { MessageBox.Show(this, err, Title); return; }
         if (undo != null) { Applied?.Invoke(undo, null); Fill(); }

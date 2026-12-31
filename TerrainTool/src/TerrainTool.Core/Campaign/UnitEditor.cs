@@ -290,15 +290,55 @@ public sealed class UnitEditor
     private List<CampUnit> WithBattalions(IEnumerable<CampUnit> units) =>
         units.Where(u => u.IsGround).SelectMany(u => u.Elements.Select(e => u.Kind == UnitKind.Brigade ? _d.Unit(e) : null).OfType<CampUnit>().Prepend(u)).Distinct().ToList();
 
-    /// <summary>The units (a brigade with its battalions) stay where they are: see UniFile.HoldHere.</summary>
+    /// <summary>The units (a brigade with its battalions, task forces) stay where they are: see UniFile.HoldHere.</summary>
     public (Action? Undo, int Count, string? Error) Hold(IEnumerable<CampUnit> units)
     {
         var uf = Uf;
         if (uf.Version < 100) return (null, 0, "This file is from an older BMS version: save it with BMS 4.38 first.");
-        var list = WithBattalions(units).Where(u => !uf.IsHeld(u)).ToList();
+        var all = units.ToList(); var list = WithBattalions(all).Concat(all.Where(u => u.Kind == UnitKind.TaskForce)).Distinct().Where(u => !uf.IsHeld(u)).ToList();
         if (list.Count == 0) return (null, 0, null);
         var sn = uf.TakeSnapshot();
         foreach (var u in list) uf.HoldHere(u);
+        return (Done(sn), list.Count, null);
+    }
+
+    /// <summary>
+    /// Where a task force would stop on its route (grid square), or null: it sails straight from point to point and BMS halts it for good as soon as
+    /// one of the 9 squares around it is not water in the theater's .thr. Matches the BMS 4.38.2 runs, stopping place included.
+    /// </summary>
+    public static (int X, int Y)? RouteStop(CampUnit u, TheaterCells t)
+    {
+        if (u.Kind != UnitKind.TaskForce) return null;
+        bool Sea(int x, int y)
+        {
+            for (int i = x - 1; i <= x + 1; i++) for (int j = y - 1; j <= y + 1; j++)
+                if (i < 0 || j < 0 || i >= t.MaxX || j >= t.MaxY || TheaterCells.CoverOf(t[i, j]) != TheaterCells.Cover.Water) return false;
+            return true;
+        }
+        double x0 = u.X + 0.5, y0 = u.Y + 0.5;                          // the ships are in the middle of the square
+        foreach (var w in u.Waypoints)
+        {
+            double x1 = w.X + 0.5, y1 = w.Y + 0.5; int n = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0)) * 10));
+            for (int k = 0; k <= n; k++) { int x = (int)(x0 + (x1 - x0) * k / n), y = (int)(y0 + (y1 - y0) * k / n); if (!Sea(x, y)) return (x, y); }
+            x0 = x1; y0 = y1;
+        }
+        return null;
+    }
+
+    /// <summary>The port that keeps a task force where it is: BMS does not move ships whose nearest objective, within 1 km, is a port, not even with a route.</summary>
+    public CampObjective? PortAt(CampUnit u)
+    {
+        if (u.Kind != UnitKind.TaskForce) return null;
+        double D(CampObjective o) => Math.Sqrt((double)(o.X - u.X) * (o.X - u.X) + (double)(o.Y - u.Y) * (o.Y - u.Y));
+        var near = _d.Objectives.Where(o => D(o) <= 1).OrderBy(D).FirstOrDefault();
+        return near != null && _db.ObjectiveType(near.Type) == 19 ? near : null;
+    }
+
+    /// <summary>Task forces without a route: BMS gives them its own patrol.</summary>
+    public (Action? Undo, int Count, string? Error) ShipPatrol(IEnumerable<CampUnit> units)
+    {
+        var uf = Uf; var list = units.Where(u => u.Kind == UnitKind.TaskForce && u.NumWaypoints > 0).ToList(); if (list.Count == 0) return (null, 0, null);
+        var sn = uf.TakeSnapshot(); foreach (var u in list) uf.ClearWaypoints(u);
         return (Done(sn), list.Count, null);
     }
 
