@@ -147,7 +147,7 @@ public sealed class UnitListWindow : Window
     private readonly Func<CampObjective?> _selObj;
     private readonly DataGrid _grid = new()
     {
-        AutoGenerateColumns = false, IsReadOnly = true, SelectionMode = DataGridSelectionMode.Single, CanUserAddRows = false,
+        AutoGenerateColumns = false, IsReadOnly = true, SelectionMode = DataGridSelectionMode.Extended, CanUserAddRows = false,
         HeadersVisibility = DataGridHeadersVisibility.Column, GridLinesVisibility = DataGridGridLinesVisibility.All, VerticalGridLinesBrush = new SolidColorBrush(Color.FromRgb(200, 200, 200)), HorizontalGridLinesBrush = new SolidColorBrush(Color.FromRgb(200, 200, 200)),
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FrozenColumnCount = 2,
     };
@@ -204,6 +204,10 @@ public sealed class UnitListWindow : Window
         left.Children.Add(UnitText.Btn("Add battalion…", () => AddUnit?.Invoke(UnitKind.Battalion), "Opens the battalions & brigades table"));
         left.Children.Add(UnitText.Btn("Add brigade…", () => AddUnit?.Invoke(UnitKind.Brigade), "Opens the battalions & brigades table"));
         left.Children.Add(UnitText.Btn("Flyable aircraft…", FlyableAircraft, "Which aircraft the players can fly: 'Human Cont' on all the squadrons of the ticked types (F-16 squadrons are always flyable)"));
+        left.Children.Add(new TextBlock { Text = "Selected ground units", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
+        left.Children.Add(UnitText.Btn("Hold position", () => Command(null), "The selected battalions stay where they are: off the campaign HQ, no route (a brigade with its battalions). Ctrl or Shift + click selects several rows"));
+        left.Children.Add(UnitText.Btn("Keep my orders", () => Command(false), "Set by HQ off: the campaign AI no longer changes their orders, objective and route, and they never withdraw"));
+        left.Children.Add(UnitText.Btn("Give back to HQ", () => Command(true), "Set by HQ on: the campaign AI commands them again; those that held their place get their assigned objective back as destination"));
         left.Children.Add(new TextBlock { Text = "Repairs", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
         left.Children.Add(UnitText.Btn("Fix support elements", FixSupport,
             "Air defense and supply battalions listed among the battalions of a brigade (old campaigns): as BMS 4.37+ and Korea want, they leave the brigade " +
@@ -242,7 +246,7 @@ public sealed class UnitListWindow : Window
         }
         C("Nr", nameof(Row.Nr), 45); C("Name", nameof(Row.Name), 230); C("Type", nameof(Row.Kind), 80); C("Number", nameof(Row.Number), 65);
         C("Team", nameof(Row.Team), 110); C("Home / objective", nameof(Row.Home), 200); C("Elements", nameof(Row.Elements), 90);
-        C("Orders", nameof(Row.Orders), 85); C("Div", nameof(Row.Division), 40); C("ID", nameof(Row.Id), 70); C("CampId", nameof(Row.CampId), 60);
+        C("Orders", nameof(Row.Orders), 110); C("Div", nameof(Row.Division), 40); C("ID", nameof(Row.Id), 70); C("CampId", nameof(Row.CampId), 60);
         C("Inactive", nameof(Row.Inactive), 55); C("No Plan", nameof(Row.NoPlan), 55); C("Players", nameof(Row.Human), 55); C("Problems", nameof(Row.Problems), 600);
         var rs = new Style(typeof(DataGridRow));
         rs.Setters.Add(new Setter(BackgroundProperty, new Binding(nameof(Row.Back))));
@@ -333,7 +337,7 @@ public sealed class UnitListWindow : Window
             rows.Add(new Row
             {
                 U = u, Nr = nr, Name = name, Kind = UnitText.Kind(u.Kind), Number = UnitText.Ordinal(u.NameId), Team = CampaignValidator.TeamName(_doc, u.Owner),
-                Home = home, Elements = elements, Orders = u.IsGround || u.Kind == UnitKind.TaskForce ? CampUnit.OrdersName(u.Orders) : "",
+                Home = home, Elements = elements, Orders = u.IsGround || u.Kind == UnitKind.TaskForce ? CampUnit.OrdersName(u.Orders) + (_doc.Units!.IsHeld(u) ? ", hold" : "") : "",
                 Division = u.IsGround ? u.Division : 0, Id = u.Id.ToString(), CampId = u.CampId,
                 Inactive = (u.UnitFlags & UnitEditor.FInactive) != 0 ? "Yes" : "", NoPlan = (u.UnitFlags & UnitEditor.FNoPlan) != 0 ? "Yes" : "",
                 Human = u.Kind == UnitKind.Squadron && SquadronEditor.IsHuman(u) ? "Yes" : "",
@@ -345,6 +349,17 @@ public sealed class UnitListWindow : Window
         if (sel != null) _grid.SelectedItem = rows.FirstOrDefault(r => r.U == sel);
         _count.Text = $"Units in list: {rows.Count}";
         _summary.Text = $"{nErr} units with errors (red), {nWarn} with warnings (orange) in this view.";
+    }
+
+    /// <summary>null = hold position, true / false = Set by HQ on / off, for the ground units among the selected rows.</summary>
+    private void Command(bool? byHq)
+    {
+        var units = _grid.SelectedItems.OfType<Row>().Select(r => r.U).Where(u => u.IsGround).ToList();
+        if (units.Count == 0) { MessageBox.Show(this, "Select one or more battalions or brigades in the list first (Ctrl or Shift + click).", Title); return; }
+        var (undo, n, err) = byHq == null ? _ed.Hold(units) : _ed.SetByHq(units, byHq.Value);
+        if (err != null) { MessageBox.Show(this, err, Title); return; }
+        if (undo != null) { Applied?.Invoke(undo, null); Fill(); }
+        _summary.Text = $"{n} units changed: {(byHq == null ? "they hold their position" : byHq.Value ? "commanded by the HQ" : "they keep your orders")}. Ctrl+Z in the editor undoes it.";
     }
 
     private void OpenSelected()

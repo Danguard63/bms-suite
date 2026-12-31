@@ -225,11 +225,13 @@ public sealed class UnitEditor
         var sn = uf.TakeSnapshot();
         void One(CampUnit x)
         {
+            bool held = uf.IsHeld(x);
             if (assign) uf.SetAssignedObjective(x, o.Id);
             uf.SetPosition(x, o.X, o.Y);
             uf.SetDest(x, o.X + 1, o.Y + 1);
             uf.ClearWaypoints(x);
             if (IsAirDefense(x)) uf.SetUnitFlags(x, (x.UnitFlags & ~FMoving) | FAssigned | FOrdered);
+            if (held) uf.HoldHere(x);
         }
         One(u);
         if (u.Kind == UnitKind.Brigade && withBattalions)
@@ -245,7 +247,7 @@ public sealed class UnitEditor
         var sn = uf.TakeSnapshot();
         foreach (var b in brigade.Elements.Select(e => _d.Unit(e)).OfType<CampUnit>().ToList())
         {
-            if (location) { uf.SetPosition(b, brigade.X, brigade.Y); uf.SetDest(b, brigade.X + 1, brigade.Y + 1); uf.ClearWaypoints(b); }
+            if (location) { bool held = uf.IsHeld(b); uf.SetPosition(b, brigade.X, brigade.Y); if (!held) { uf.SetDest(b, brigade.X + 1, brigade.Y + 1); uf.ClearWaypoints(b); } }
             if (aobj) uf.SetAssignedObjective(b, brigade.AssignedObj);
             if (division) uf.SetDivision(b, brigade.Division);
         }
@@ -274,7 +276,7 @@ public sealed class UnitEditor
                 bool off = b.X != br.X || b.Y != br.Y;
                 bool objOff = aobj && b.AssignedObj != br.AssignedObj;
                 if (!off && !objOff) continue;
-                if (off) { uf.SetPosition(b, br.X, br.Y); uf.SetDest(b, br.X + 1, br.Y + 1); uf.ClearWaypoints(b); }
+                if (off) { bool held = uf.IsHeld(b); uf.SetPosition(b, br.X, br.Y); if (!held) { uf.SetDest(b, br.X + 1, br.Y + 1); uf.ClearWaypoints(b); } }
                 if (objOff) uf.SetAssignedObjective(b, br.AssignedObj);
                 moved++; any = true;
             }
@@ -282,6 +284,52 @@ public sealed class UnitEditor
         }
         if (moved == 0) return (null, 0, 0);
         return (Done(sn), moved, brigs);
+    }
+
+    /// <summary>A brigade stands for itself and its battalions.</summary>
+    private List<CampUnit> WithBattalions(IEnumerable<CampUnit> units) =>
+        units.Where(u => u.IsGround).SelectMany(u => u.Elements.Select(e => u.Kind == UnitKind.Brigade ? _d.Unit(e) : null).OfType<CampUnit>().Prepend(u)).Distinct().ToList();
+
+    /// <summary>The units (a brigade with its battalions) stay where they are: see UniFile.HoldHere.</summary>
+    public (Action? Undo, int Count, string? Error) Hold(IEnumerable<CampUnit> units)
+    {
+        var uf = Uf;
+        if (uf.Version < 100) return (null, 0, "This file is from an older BMS version: save it with BMS 4.38 first.");
+        var list = WithBattalions(units).Where(u => !uf.IsHeld(u)).ToList();
+        if (list.Count == 0) return (null, 0, null);
+        var sn = uf.TakeSnapshot();
+        foreach (var u in list) uf.HoldHere(u);
+        return (Done(sn), list.Count, null);
+    }
+
+    /// <summary>
+    /// Who commands the units (a brigade with its battalions). On = the campaign HQ (0x80 off): it gives them new orders and they may fall back; one that held its
+    /// place gets its assigned objective back as destination. Off = nobody changes orders, objective and route; one with nowhere to go holds its place.
+    /// </summary>
+    public (Action? Undo, int Count, string? Error) SetByHq(IEnumerable<CampUnit> units, bool on)
+    {
+        var uf = Uf;
+        var list = WithBattalions(units).Where(u => (u.UnitFlags & FNotByHq) != 0 == on).ToList();
+        if (list.Count == 0) return (null, 0, null);
+        var sn = uf.TakeSnapshot();
+        foreach (var u in list) One(uf, u, on);
+        return (Done(sn), list.Count, null);
+    }
+
+    private void One(UniFile uf, CampUnit u, bool byHq)
+    {
+        if (!byHq)
+        {
+            uf.SetUnitFlags(u, u.UnitFlags | FNotByHq);
+            if (u.NumWaypoints == 0 && uf.Dest(u) == (u.X + 1, u.Y + 1)) uf.HoldHere(u);
+            return;
+        }
+        bool held = uf.IsHeld(u);
+        uf.SetUnitFlags(u, u.UnitFlags & ~FNotByHq);
+        if (!held) return;
+        uf.ClearWaypoints(u);
+        if (_d.Obj(u.AssignedObj) is { } o) uf.SetDest(u, o.X + 1, o.Y + 1);
+        if (IsAirDefense(u)) uf.SetUnitFlags(u, u.UnitFlags | FAssigned | FOrdered);
     }
 
     /// <summary>Valori della scheda del battaglione / della brigata, scritti tutti insieme (un solo annullamento).</summary>
@@ -298,6 +346,7 @@ public sealed class UnitEditor
         if (!u.IsGround) return (null, "Only battalions and brigades.");
         var uf = Uf;
         var sn = uf.TakeSnapshot();
+        bool held = uf.IsHeld(u);
         if (e.Owner != u.Owner) uf.SetOwner(u, e.Owner);
         uf.SetOrders(u, e.Orders);
         uf.SetNameId(u, e.NameId);
@@ -305,6 +354,8 @@ public sealed class UnitEditor
         uf.SetUnitFlags(u, e.Flags);
         if (e.AssignedObj != u.AssignedObj) { uf.SetAssignedObjective(u, e.AssignedObj); if (_d.Obj(e.AssignedObj) is { } o) uf.SetDest(u, o.X + 1, o.Y + 1); }
         if (e.X != u.X || e.Y != u.Y) uf.SetPosition(u, e.X, e.Y);
+        if (held && (e.Flags & FNotByHq) != 0) uf.HoldHere(u);
+        else if (held) { uf.ClearWaypoints(u); if (_d.Obj(u.AssignedObj) is { } to) uf.SetDest(u, to.X + 1, to.Y + 1); }
         if (u.Kind == UnitKind.Battalion) { uf.SetRoster(u, e.Roster); uf.SetState(u, e.Supply, e.Fatigue, e.Morale); }
         if (u.Kind == UnitKind.Brigade && e.Division != 0)
             foreach (var b in u.Elements.Select(x => _d.Unit(x)).OfType<CampUnit>()) if (b.Division != e.Division) uf.SetDivision(b, e.Division);

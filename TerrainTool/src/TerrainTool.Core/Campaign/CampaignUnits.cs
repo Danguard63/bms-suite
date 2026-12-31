@@ -363,9 +363,40 @@ public sealed class UniFile
 
     public void SetPosition(CampUnit u, int x, int y)
     {
+        bool held = IsHeld(u);
         BitConverter.TryWriteBytes(Data.AsSpan(u.Start + u.XAt, 2), (short)x);
         BitConverter.TryWriteBytes(Data.AsSpan(u.Start + u.XAt + 2, 2), (short)y);
         u.X = x; u.Y = y;
+        if (held) HoldHere(u);     // a unit that holds its position holds the new one
+    }
+
+    /// <summary>
+    /// The unit stays where it is: not commanded by the HQ (0x80), not Ordered (0x8), no temporary destination (0x1000000), destination = its own
+    /// cell and one waypoint there. BMS moves a ground unit only when the destination is another cell; a unit off the HQ without any waypoint
+    /// gets new orders as soon as it is clicked on the BMS map, hence the waypoint.
+    /// </summary>
+    public bool IsHeld(CampUnit u) => u.IsGround && (u.UnitFlags & HoldFlags) == 0x80 && u.NumWaypoints == 1 && Dest(u) == (u.X + 1, u.Y + 1);
+    private const int HoldFlags = 0x80 | 0x8 | 0x1000000, MovingFlags = 0x400 | 0x200000;   // moving, retreating (BMS SetMoving, SetRetreating)
+
+    /// <summary>Makes the unit hold its place, with the bytes BMS itself writes for a battalion that stays in a TE. False = file too old (before version 100).</summary>
+    public bool HoldHere(CampUnit u)
+    {
+        if (!u.IsGround || Version < 100) return false;
+        SetUnitFlags(u, (u.UnitFlags & ~(HoldFlags | MovingFlags)) | 0x80);
+        SetDest(u, u.X + 1, u.Y + 1);
+        int tactic = u.Start + u.CargoAt + 8 + 2;                   // after cargo_id, moved, losses
+        if (Data[tactic] is 0x0F or 0x12 or 0x14 or 0x1E) Data[tactic] = 0;   // fall back, follow, support, withdraw: these move it
+        ClearWaypoints(u);
+        var wp = new byte[18];                                      // no depart time, no target
+        BitConverter.TryWriteBytes(wp.AsSpan(1, 2), (short)u.X); BitConverter.TryWriteBytes(wp.AsSpan(3, 2), (short)u.Y);
+        wp[11] = 0x29; wp[12] = 0x29; wp[13] = 0x80;                // action, route action, formation
+        var src = Data.AsSpan(u.Start, u.End - u.Start);
+        var rec = new byte[src.Length + wp.Length];
+        src[..u.WpEnd].CopyTo(rec); wp.CopyTo(rec, u.WpEnd); src[u.WpEnd..].CopyTo(rec.AsSpan(u.WpEnd + wp.Length));
+        BitConverter.TryWriteBytes(rec.AsSpan(u.WpCountAt, 2), (ushort)1);
+        BitConverter.TryWriteBytes(rec.AsSpan(u.NameIdAt - 2, 2), (ushort)1);   // current_wp
+        ReplaceRecord(u, rec);
+        return true;
     }
 
     public void SetOwner(CampUnit u, byte owner) { Data[u.Start + u.OwnerAt] = owner; u.Owner = owner; }

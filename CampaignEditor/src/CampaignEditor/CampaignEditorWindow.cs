@@ -691,7 +691,7 @@ public sealed class CampaignEditorWindow : Window
         string type = _unitDb.UnitTypeName(u.Type);
         string kind = u.Kind switch { UnitKind.Battalion => "Bn", UnitKind.Brigade => "Bde", UnitKind.Squadron => "Sqn", UnitKind.TaskForce => "TF", UnitKind.Flight => "Flight", UnitKind.Package => "Package", _ => "" };
         string label = $"{kind} {u.NameId}" + (type.Length > 0 ? " – " + type : "");
-        if (u.IsGround) label += $"  [{CampUnit.OrdersName(u.Orders)}]";
+        if (u.IsGround) label += $"  [{CampUnit.OrdersName(u.Orders)}{(_doc?.Units?.IsHeld(u) == true ? ", hold" : "")}]";
         return label;
     }
 
@@ -1479,6 +1479,35 @@ public sealed class CampaignEditorWindow : Window
         MarkDirty(); _map.InvalidateVisual(); RefreshProps();
     }
 
+    /// <summary>Who commands the ground unit (campaign HQ or nobody) and "hold position", as on the TE map in BMS.</summary>
+    private void ShowCommand(CampUnit u)
+    {
+        var d = _doc!;
+        var ed = new UnitEditor(d, _db);
+        bool te = d.Path.EndsWith(".tac", StringComparison.OrdinalIgnoreCase), held = d.Units!.IsHeld(u), hqOn = (u.UnitFlags & UnitEditor.FNotByHq) == 0;
+        string who = u.Kind == UnitKind.Brigade ? $"the brigade and its {u.Elements.Count} battalions" : "the battalion";
+        void Do((Action? Undo, int Count, string? Error) r, string text)
+        {
+            if (r.Error != null) { MessageBox.Show(this, r.Error, Title); RefreshProps(); return; }
+            if (r.Undo == null) { RefreshProps(); return; }
+            UnitsChanged(r.Undo, u);
+            _status.Text = $"{UnitLabel(u)}: {text}.";
+        }
+        var hq = new CheckBox { Content = "Set by HQ", IsChecked = hqOn, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
+            ToolTip = $"On = the campaign AI commands {who} and may let it withdraw. Off = it keeps the orders, objective and route you give it, to the last." };
+        hq.Click += (_, _) => Do(ed.SetByHq(new[] { u }, hq.IsChecked == true), hq.IsChecked == true ? "commanded by the HQ" : "no longer commanded by the HQ");
+        var hold = new Button { Content = "Hold position", IsEnabled = !held, Padding = new Thickness(8, 1, 8, 1),
+            ToolTip = $"Makes {who} stay where it is now: off the HQ, no route. Move it on the map and it holds the new place. 'Set by HQ' gives it back." };
+        hold.Click += (_, _) => Do(ed.Hold(new[] { u }), "holds its position");
+        var sp = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
+        sp.Children.Add(hq); sp.Children.Add(hold);
+        _props.Children.Add(sp);
+        _props.Children.Add(Note(held ? "Holds its position: it does not move and does not withdraw."
+            : !hqOn ? "Keeps your orders to the last: the HQ does not change them."
+            : te ? "In a TE no HQ gives new orders: these stay, but the unit may withdraw in combat."
+            : "The campaign HQ will replace these orders during the war. To keep yours, switch Set by HQ off."));
+    }
+
     private void ShowUnit(CampUnit u)
     {
         var d = _doc!;
@@ -1500,6 +1529,7 @@ public sealed class CampaignEditorWindow : Window
                 MarkDirty();
             };
             _props.Children.Add(Row("Orders", ord));
+            if (u.IsGround && ReferenceEquals(_unitDb, _db)) ShowCommand(u);
         }
         if (u.Kind == UnitKind.Squadron && u.TexSetAt != 0)
         {
@@ -2440,6 +2470,7 @@ public sealed class CampaignMap : FrameworkElement
                     {
                         var (icon, sam) = Symbol(u.Type - 100);
                         UnitSymbols.DrawGround(dc, p, s, icon, u.Kind == UnitKind.Brigade, sam, fill, pen, dpi, NatoIcons ? Aff(u.Owner) : 0);
+                        if (s >= 7 && d.Units.IsHeld(u)) Padlock(dc, new Point(p.X + s * 1.9, p.Y - s * 1.3));
                         break;
                     }
                     case UnitKind.Squadron: Triangle(dc, fill, pen, p, s); break;
@@ -2517,6 +2548,15 @@ public sealed class CampaignMap : FrameworkElement
     /// Steerpoint spostabile sotto il mouse (entro 8 pixel) tra i voli della rotta mostrata (prima il volo scelto, poi gli altri
     /// del pacchetto), o (null, -1). Non serve aver scelto il volo: cliccando il suo steerpoint lo si sceglie.
     /// </summary>
+    /// <summary>Yellow padlock: the unit holds its position (the same sign as on the TE map in BMS).</summary>
+    private static void Padlock(DrawingContext dc, Point c)
+    {
+        dc.DrawEllipse(null, LockPen, new Point(c.X, c.Y - 2), 2.6, 3.2);
+        dc.DrawRectangle(Brushes.Gold, LockEdge, new Rect(c.X - 4, c.Y - 1, 8, 6));
+    }
+    private static readonly Pen LockPen = Frozen(new Pen(Brushes.Gold, 1.6)), LockEdge = Frozen(new Pen(Brushes.Black, 0.7));
+    private static Pen Frozen(Pen p) { p.Freeze(); return p; }
+
     private (CampUnit? F, int I) HitWaypoint(Point p)
     {
         if (RoutePackage is not { } pkg || _doc?.Units == null) return (null, -1);
