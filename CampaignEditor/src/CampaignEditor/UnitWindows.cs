@@ -208,6 +208,8 @@ public sealed class UnitListWindow : Window
         left.Children.Add(UnitText.Btn("Hold position", () => Command(null), "The selected battalions and task forces stay where they are: no route, battalions off the campaign HQ (a brigade with its battalions). Ctrl or Shift + click selects several rows"));
         left.Children.Add(UnitText.Btn("Keep my orders", () => Command(false), "Set by HQ off: the campaign AI no longer changes their orders, objective and route, and they never withdraw"));
         left.Children.Add(UnitText.Btn("Give back to HQ", () => Command(true), "Set by HQ on: the campaign AI commands them again; those that held their place get their assigned objective back as destination"));
+        left.Children.Add(UnitText.Btn("Set team…", SetTeam, "Gives the selected battalions, brigades (with their battalions) and task forces to another team"));
+        left.Children.Add(UnitText.Btn("Delete selected…", DeleteSelected, "Deletes the selected battalions, brigades (with their battalions), task forces and squadrons. What a planned flight still needs is kept. Ctrl+Z in the editor undoes it"));
         left.Children.Add(new TextBlock { Text = "Repairs", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) });
         left.Children.Add(UnitText.Btn("Fix support elements", FixSupport,
             "Air defense and supply battalions listed among the battalions of a brigade (old campaigns): as BMS 4.37+ and Korea want, they leave the brigade " +
@@ -234,10 +236,7 @@ public sealed class UnitListWindow : Window
             else MessageBox.Show(this, "Select a unit in the list first.", Title);
         }, "The vehicles of the selected unit in 3D with the BMS textures"));
 
-        _team.Items.Add(new ComboBoxItem { Content = "All teams", Tag = -1 });
-        foreach (var t in doc.Teams?.Teams ?? new List<CampTeam>())
-            if (doc.Units?.Units.Any(u => u.Owner == t.Index) == true) _team.Items.Add(new ComboBoxItem { Content = $"{t.Index}  {t}", Tag = t.Index });
-        _team.SelectedIndex = 0;
+        FillTeams();
 
         void C(string h, string p, double w)
         {
@@ -275,6 +274,16 @@ public sealed class UnitListWindow : Window
         "Squadron" => u.Kind == UnitKind.Squadron, "Package" => u.Kind == UnitKind.Package, "Flight" => u.Kind == UnitKind.Flight,
         "Brigade" => u.Kind == UnitKind.Brigade, "Battalion" => u.Kind == UnitKind.Battalion, "TaskForce" => u.Kind == UnitKind.TaskForce, _ => true,
     };
+
+    private void FillTeams()
+    {
+        int keep = _team.SelectedItem is ComboBoxItem { Tag: int k } ? k : -1;
+        _team.Items.Clear();
+        _team.Items.Add(new ComboBoxItem { Content = "All teams", Tag = -1 });
+        foreach (var t in _doc.Teams?.Teams ?? new List<CampTeam>())
+            if (t.Index == keep || _doc.Units?.Units.Any(u => u.Owner == t.Index) == true) _team.Items.Add(new ComboBoxItem { Content = $"{t.Index}  {t}", Tag = (int)t.Index });
+        _team.SelectedItem = _team.Items.OfType<ComboBoxItem>().First(i => (int)i.Tag! == keep);
+    }
 
     private void FillTypes()
     {
@@ -360,6 +369,63 @@ public sealed class UnitListWindow : Window
         if (err != null) { MessageBox.Show(this, err, Title); return; }
         if (undo != null) { Applied?.Invoke(undo, null); Fill(); }
         _summary.Text = $"{n} units changed: {(byHq == null ? "they hold their position" : byHq.Value ? "commanded by the HQ" : "they keep your orders")}. Ctrl+Z in the editor undoes it.";
+    }
+
+    private List<CampUnit>? Selected()
+    {
+        var units = _grid.SelectedItems.OfType<Row>().Select(r => r.U).ToList();
+        if (units.Count > 0) return units;
+        MessageBox.Show(this, "Select one or more units in the list first (Ctrl or Shift + click, Ctrl+A = all the units in the list).", Title);
+        return null;
+    }
+
+    private static string Kinds(IEnumerable<CampUnit> units) =>
+        string.Join("\n", units.GroupBy(u => u.Kind).OrderBy(g => g.Key).Select(g => $"   {g.Count()} × {UnitText.Kind(g.Key).ToLowerInvariant()}"));
+
+    private static string Consequences(BulkPlan p) =>
+        (p.Notes.Count > 0 ? "\n\n" + string.Join("\n", p.Notes) : "") +
+        (p.Kept.Count > 0 ? $"\n\nLeft as they are: {p.Kept.Count}\n" + string.Join("\n", p.Kept.GroupBy(k => k.Why).Select(g => $"   {g.Count()} × {g.Key}")) : "");
+
+    private void DeleteSelected()
+    {
+        if (Selected() is not { } units) return;
+        var p = BulkUnits.PlanDelete(_doc, units);
+        if (p.Units.Count == 0) { MessageBox.Show(this, "None of the selected units can be deleted." + Consequences(p), Title); return; }
+        if (MessageBox.Show(this, $"Delete {p.Units.Count} units?\n{Kinds(p.Units)}{Consequences(p)}\n\nCtrl+Z in the editor undoes it.", Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        Bulk(BulkUnits.Delete(_doc, p), $"{p.Units.Count} units deleted.", p);
+    }
+
+    private void SetTeam()
+    {
+        if (Selected() is not { } units) return;
+        var w = new Window { Title = "Set team", Width = 420, SizeToContent = SizeToContent.Height, Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
+        var team = new ComboBox { Margin = new Thickness(0, 6, 0, 6) };
+        foreach (var t in _doc.Teams?.Teams ?? new List<CampTeam>()) team.Items.Add(new ComboBoxItem { Content = $"{t.Index}  {t}", Tag = (byte)t.Index });
+        var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        BulkPlan? p = null;
+        var ok = UnitText.Btn("Set team", () => w.DialogResult = true); ok.IsEnabled = false; ok.IsDefault = true;
+        team.SelectionChanged += (_, _) =>
+        {
+            if (team.SelectedItem is not ComboBoxItem { Tag: byte t }) return;
+            p = BulkUnits.PlanTeam(_doc, units, t);
+            info.Text = (p.Units.Count > 0 ? $"{p.Units.Count} units change team:\n{Kinds(p.Units)}" : "No unit changes team.") + Consequences(p);
+            ok.IsEnabled = p.Units.Count > 0;
+        };
+        var cancel = UnitText.Btn("Cancel", () => w.Close()); cancel.IsCancel = true;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right }; buttons.Children.Add(ok); buttons.Children.Add(cancel);
+        var sp = new StackPanel { Margin = new Thickness(10) };
+        sp.Children.Add(new TextBlock { Text = $"New team of the {units.Count} selected units:" }); sp.Children.Add(team); sp.Children.Add(info); sp.Children.Add(buttons);
+        w.Content = sp;
+        if (w.ShowDialog() != true || p == null || team.SelectedItem is not ComboBoxItem { Tag: byte to }) return;
+        Bulk(BulkUnits.SetTeam(_doc, p, to), $"{p.Units.Count} units now belong to {CampaignValidator.TeamName(_doc, to)}.", p);
+    }
+
+    private void Bulk(Action undo, string done, BulkPlan p)
+    {
+        Applied?.Invoke(undo, null);
+        FillTeams(); FillTypes(); Fill();
+        _summary.Text = done + (p.Kept.Count > 0 ? $" {p.Kept.Count} left as they are." : "") + " Ctrl+Z in the editor undoes it.";
     }
 
     private void OpenSelected()

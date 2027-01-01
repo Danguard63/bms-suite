@@ -6,6 +6,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 if (args.Length == 3 && args[0] == "--weather-orient") return WeatherOrient.Run(args[1], args[2]);
 // one group only: CoreTest --airbase-targets
+if (args.Length == 1 && args[0] == "--bulk-units") return BulkUnitsTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--ship-orders") return ShipOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--ground-orders") return GroundOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--airbase-targets") return AirbaseTargetsTests.Run() == 0 ? 0 : 1;
