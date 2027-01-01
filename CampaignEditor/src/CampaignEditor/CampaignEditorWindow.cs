@@ -1673,7 +1673,7 @@ public sealed class CampaignEditorWindow : Window
             var tbl = new Button { Content = u.Kind == UnitKind.Brigade ? "Add battalions / change type…" : "Change type…", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = "Opens the battalions & brigades table with this unit selected" };
             tbl.Click += (_, _) => OpenUnitTable();
-            var del = new Button { Content = u.Kind == UnitKind.Brigade ? $"Remove brigade and its {u.Elements.Count} battalions" : "Remove battalion", Padding = new Thickness(8, 2, 8, 2), Foreground = Brushes.DarkRed };
+            var del = new Button { Content = u.Kind == UnitKind.Brigade ? $"Remove brigade and its {u.Elements.Count} battalions" : "Remove battalion", Padding = new Thickness(8, 2, 8, 2) };
             del.Click += (_, _) =>
             {
                 var (undo, err) = new UnitEditor(d, _db).Delete(u);

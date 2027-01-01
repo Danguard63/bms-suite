@@ -25,7 +25,8 @@ internal static class WindowShot
     {
         if (w.Content is not FrameworkElement root || root.ActualWidth < 1 || root.ActualHeight < 1) return null;
         const double scale = 2;
-        double width = root.ActualWidth, height = root.ActualHeight;
+        // the margin is part of the picture: the content is drawn shifted by it, so without it the right and bottom edges were cut
+        double width = root.ActualWidth + root.Margin.Left + root.Margin.Right, height = root.ActualHeight + root.Margin.Top + root.Margin.Bottom;
         var bmp = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var bg = new DrawingVisual();
         using (var dc = bg.RenderOpen())

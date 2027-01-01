@@ -208,7 +208,10 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     string mover = Field(wp, "CT", bct, "MoverDefinitionData") ?? "";
     Expect($"Brimstone II CT {bct}: sim data renumbered (MoverDefinitionData {mover}, not 602)", mover.Length > 0 && mover != "602");
     Expect("Brimstone II: its SWD record is copied", int.TryParse(mover, out int swd) && Field(wp, "SWD", swd, "WpnName") == "BRMSII");
-    Expect("Brimstone II: Misdata\\Brimstone2.dat is copied and listed in MisTypes.lst",
+    // a Balkans that already got EF2000 DELTA has these files and groups: the plan rightly adds nothing, so there is nothing to check
+    bool clean = !File.Exists(Path.Combine(bmsData, "Add-On Balkans", "Sim", "Misdata", "Brimstone2.dat"));
+    if (!clean) Console.WriteLine("Balkans already has EF2000 DELTA's weapons (not a clean install): 3 interchange checks skipped");
+    if (clean) Expect("Brimstone II: Misdata\\Brimstone2.dat is copied and listed in MisTypes.lst",
       wp.Files.Keys.Any(k => k.EndsWith(@"Misdata\Brimstone2.dat", StringComparison.OrdinalIgnoreCase)) && FileText(wp, @"Misdata\MisTypes.lst").Contains("Brimstone2"));
     // Brimstone I (vrfgipjp, post 467742: crash on the WPN page): SWD 148 'BRMSTN' is the same record in both theaters, but its
     // WpnDatIdx names AGM-114K.dat, which EF2000 DELTA changed (Display 1: the Maverick video the WPN page draws) and Balkans has
@@ -236,12 +239,12 @@ if (File.Exists(Path.Combine(bmsObjects, "Falcon4_CT.xml")) && File.Exists(Path.
     string racks = FileText(ap, @"\bmsrack.dat"), fm = FileText(ap, @"\EF2000AS.txtpb");
     var groups = System.Text.RegularExpressions.Regex.Matches(fm, "hardpoint_grp: \"([^\"]*)\"").Select(x => x.Groups[1].Value).Where(x => x != "0").Distinct().ToList();   // "0": no group
     bool Defined(string kind, string name) => System.Text.RegularExpressions.Regex.IsMatch(racks, $@"^\s*define{kind}\s+{System.Text.RegularExpressions.Regex.Escape(name)}\s*(#.*)?$", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    Expect($"every group the copied flight model names is in Balkans' BmsRack.dat ({string.Join(", ", groups)})", groups.Count >= 7 && groups.All(gn => Defined("group", gn)));
+    if (clean) Expect($"every group the copied flight model names is in Balkans' BmsRack.dat ({string.Join(", ", groups)})", groups.Count >= 7 && groups.All(gn => Defined("group", gn)));
     Expect("ef2k-IWP (inner pylons, triple Brimstone) is added", Defined("group", "ef2k-IWP") && Defined("rack", "triple-brimstone"));
     Expect("Balkans' own ef2k-OWP is kept as it is, the copy names another group", racks.Contains("pylonct 2148 # R M2k PDLCT-S") && !groups.Contains("ef2k-OWP"));
     var iwp = System.Text.RegularExpressions.Regex.Match(racks, @"definegroup\s+ef2k-IWP\b[^\n]*\n(?:(?!\s*define)[^\n]*\n)*", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Value;
     var pyl = System.Text.RegularExpressions.Regex.Match(iwp, @"pylonct\s+(\d+)");
-    Expect($"ef2k-IWP's pylon (CT 6004 in EF2000 DELTA) is a CT the plan adds (pylonct {pyl.Groups[1].Value})",
+    if (clean) Expect($"ef2k-IWP's pylon (CT 6004 in EF2000 DELTA) is a CT the plan adds (pylonct {pyl.Groups[1].Value})",
       pyl.Success && int.Parse(pyl.Groups[1].Value) == ap.CtMap.GetValueOrDefault(6004, -1) && ap.Records.Any(r => r.Table == "CT" && r.Num == int.Parse(pyl.Groups[1].Value)));
   } else Console.WriteLine("EF2000 DELTA or Balkans not found: interchange to Balkans not checked");
 }
@@ -523,7 +526,11 @@ if (File.Exists(tvtCam)) {
   var tdb = TerrainTool.Core.Campaign.CampaignDb.Load(new[] { Path.Combine(tvt, "TerrData", "Objects"), bmsObjects }, compiledInFirstDir: true);
   var doc = TerrainTool.Core.Campaign.CampaignDoc.Load(tvtCam, tdb.ClassOf);
   int units = doc.Units?.Units.Count ?? 0;
-  bool ok = tdb.Compiled && tdb.Ct.Count == 5347 && doc.Units?.Error == null && units == 675 && doc.Teams?.Error == null;
+  // BMS can write Korea's database over TvT's compiled files: then its own 5347 classes cannot be checked, the units still are
+  string ownCt = Path.Combine(tvt, "TerrData", "Objects", "FALCON4.CT"), koreaCt = Path.Combine(bmsObjects, "FALCON4.CT");
+  bool koreas = File.Exists(ownCt) && File.Exists(koreaCt) && File.ReadAllBytes(ownCt).AsSpan().SequenceEqual(File.ReadAllBytes(koreaCt));
+  if (koreas) Console.WriteLine("Korea TvT's compiled database is a copy of Korea's: its number of classes is not checked");
+  bool ok = tdb.Compiled && (koreas || tdb.Ct.Count == 5347) && doc.Units?.Error == null && units == 675 && doc.Teams?.Error == null;
   if (!ok) fail++;
   Console.WriteLine($"{(ok ? "OK  " : "FAIL")} Korea TvT with its compiled database: {tdb.Ct.Count} CT, {units} units, unit error {doc.Units?.Error ?? "none"}, team error {doc.Teams?.Error ?? "none"}");
 } else Console.WriteLine("Korea TvT not installed: not checked");

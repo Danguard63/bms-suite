@@ -29,6 +29,8 @@ figure.half img { width: 62%; margin: 0 auto; }
 figure.narrow img { width: 46%; margin: 0 auto; }
 figcaption { font-size: 8.6pt; color: var(--sub); margin-top: 1.4mm; }
 figcaption b { color: var(--ink); }
+ol.steps li { page-break-inside: avoid; break-inside: avoid; }
+table.long { page-break-inside: auto; break-inside: auto; } table.long tr { page-break-inside: avoid; break-inside: avoid; }
 .note, .warn, .tip { border-left: 3px solid var(--amber); background: #fff8e6; padding: 2.4mm 3.5mm; margin: 3mm 0; page-break-inside: avoid; }
 .warn { border-color: #d0453a; background: #fdeeec; }
 .tip { border-color: #2f9e5a; background: #ecf8f0; }
@@ -71,7 +73,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <div class="keep"><h2>User Guide</h2>
   <p>Theaters, objectives, campaigns, user interface art, 3D models and databases: what each program does, how its windows work, and the safe way to install your changes into Falcon BMS.</p></div>
   <img src="shots/01_home.jpg" alt="">
-  <div class="foot"><span>Version 0.1 · November 2026</span><span>github.com/Danguard63/BMS-suite</span></div>
+  <div class="foot"><span>Version 0.7.0 · January 2027</span><span>github.com/Danguard63/BMS-suite</span></div>
 </section>
 
 <!-- ───────────── contents ───────────── -->
@@ -235,11 +237,19 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <div class="keep"><h2>4 · Processing</h2>
   <figure><img src="shots/13_tt_processing.jpg"><figcaption><b>Figure 5.4</b> The processing steps that turn the downloaded data into the RAW files for Terrain Builder.</figcaption></figure></div>
   <p>Each row is a step: heightmap, watermap, coastline and coast points, ocean depth, tree cover / forest density, land cover, roads and bridges, satellite colour map. Choose an <b>Output size</b>: a small test size (1024 or 4096) takes minutes and shows a preview; the full size takes longer and needs several GB. The results go to <code>Output\TB_Input</code>, ready for Terrain Builder.</p>
+  <p>Options of the <b>Heightmap</b> step (run it again after changing them):</p>
+  <ul>
+    <li><b>Source</b>: <b>Copernicus first</b>; <b>ALOS first</b> (ALOS AW3D30 tiles you put in <code>Sources\DEM\ALOS</code>, Copernicus fills the rest); <b>USGS 3DEP first (US)</b> (bare-earth heights for the United States at 10 m, downloaded without a login; slower).</li>
+    <li><b>Custom DEM folder</b>, <code>Sources\DEM\Custom</code>: every GeoTIFF in it is used, whatever its name, grid or resolution. Each file is placed by its own georeference, finer ones on top; the other sources fill what they do not cover. Heights must be metres above sea level.</li>
+    <li><b>Sharpen heightmap</b>: gives back part of the relief that averaging flattens when a theater pixel covers several 30 m pixels (for example 62 m). It adds no spikes or pits and leaves the sea at 0.</li>
+  </ul>
+  <p>For the Sentinel-2 photos, <b>Fill gaps from other years</b> fills the parts without imagery in the chosen year, on land only.</p>
   <div class="keep"><h2>5 · Terrain files</h2>
   <figure><img src="shots/14_tt_files.jpg"><figcaption><b>Figure 5.5</b> From the Terrain Builder output to the files BMS expects.</figcaption></figure></div>
   <p>Set the <b>Terrain Builder output folder</b>, then run the jobs: they read Terrain Builder's RAW files and write the DDS textures and final RAW files into <code>Output\NewTerrain</code> with the names BMS expects (depth map, culling map, global alpha, height maps, land cover map, forest map...). Extra tools: <b>Photoreal tile editor...</b>, <b>Terrain preview...</b>, <b>Water DEM...</b>, <b>Analyse Terrain Builder output</b>, <b>Probe points (diagnostic)...</b>.</p>
   <div class="keep"><h2>6 · Terrain check</h2>
   <figure><img src="shots/15_tt_check_c.jpg"><figcaption><b>Figure 5.6</b> Read-only check of a NewTerrain folder against the Korea structure: status, size, the program that produces each file.</figcaption></figure></div>
+  <p><b>Check leveling...</b>, in the top bar, looks at the leveled ground of an installed theater: it applies the theater's TLD files to its heightmap as BMS does and lists, file by file, pixels that do not end at the level, overlapping areas, ground leveled under the water surface, straight steps in the terrain and a <code>TerrainLevelingData.bin</code> that differs from the TLD files. It only reads; the report can be saved as CSV.</p>
   <div class="keep"><h2>7 · Theater content</h2>
   <figure><img src="shots/16_tt_content.jpg"><figcaption><b>Figure 5.7</b> The 2D map and the other content of the theater, in four sub-tabs.</figcaption></figure></div>
   <p><b>2D map</b> makes the theater map BMS shows in Instant Action, TE and campaign from the satellite colour map; <b>Objects &amp; campaigns</b> converts the objects and campaigns of an old add-on; <b>UI art</b> prepares the art (then refined in the Art Editor). The theater's own Sim files, the database changes and the SAM check are in the <b>Sim Editor</b> (chapter 12, button <b>Sim Editor</b> at the top of TerrainTool).</p>
@@ -265,7 +275,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
     <li><b>Build objects</b> – applies your saved edits to a copy of the theater's objects in the work folder. Nothing else is changed.</li>
     <li><b>Install into BMS</b> – copies into the theater's folders only the built files that changed; every replaced file is saved first. <b>Restore a backup...</b> puts them back. The campaign files are updated to the new objectives and installed at the same time (also for a TerrainTool project): nothing to finish in the Campaign Editor.</li>
   </ol></div>
-  <p><b>Other tools:</b> <b>Layouts from another theater...</b> (installed theaters: bases and ground objective layouts of another theater copied into this one with their pieces and 3D models, backup and <b>Restore...</b>; then <b>Replace base...</b> / <b>Replace layout</b> offer them), <b>Campaign Editor</b> (projects, to edit the campaign itself) and <b>Open output folder</b>. The textures of 3D models are in the Model Editor.</p>
+  <p><b>Other tools:</b> <b>Layouts from another theater...</b> (installed theaters: bases and ground objective layouts of another theater copied into this one with their pieces and 3D models, backup and <b>Restore...</b>; then <b>Replace base...</b> / <b>Replace layout</b> offer them), <b>Old grid from airbases...</b> (projects, below), <b>Campaign Editor</b> (projects, to edit the campaign itself) and <b>Open output folder</b>. The textures of 3D models are in the Model Editor.</p>
   <div class="keep"><h2>Objective editor</h2>
   <figure><img src="shots/22_os_editor.jpg"><figcaption><b>Figure 6.3</b> Kuwait International selected: its layout, the runway protractor and the extended runway axis on the satellite photo.</figcaption></figure></div>
   <p>On the left, the list of objectives (filter by type, search by name, <b>Only edited</b>); below, the data of the selected objective and the editing buttons. On the right, the map with the pieces of every layout drawn over the ground photo. The checkboxes at the top show or hide buildings, taxiways, parking and defence points, names, links, hierarchy, BMS water and the protractor.</p>
@@ -284,8 +294,19 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <figure><img src="shots/23_os_replacebase.jpg"><figcaption><b>Figure 6.4</b> The bases that can replace the selected airbase, most similar first. Click a column header to sort.</figcaption></figure></div>
   <p>Puts a complete base on the airbase: one of the BMS 4.38 Korea bases (with its taxiway asphalt model) or a base of this theater, including those brought with <b>Layouts from another theater...</b>. <b>Distance</b> says how far its runways are from the current ones (centres, angle, length). Filter by <b>Source</b> (All, Korea 4.38, This theater), <b>Find</b> by name or OCD number (an exact OCD number shows the base even if the filters would hide it), <b>Military bases only</b>, <b>Also bases with a different number of runways</b>, <b>Only bases that keep their original runway</b>. The selected base appears on the map right away: check it on the photo, then <b>OK</b>.</p>
   <div class="keep"><h2>3D preview</h2>
-  <figure><img src="shots/24_os_3d.jpg"><figcaption><b>Figure 6.5</b> The airbase in 3D on the ground photo, with the leveled area as in BMS.</figcaption></figure></div>
+  <figure><img src="shots/24_os_3d.jpg" style="max-height:84mm"><figcaption><b>Figure 6.5</b> The airbase in 3D on the ground photo, with the leveled area as in BMS.</figcaption></figure></div>
   <p>Move with <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span>, <span class="kbd">R</span>/<span class="kbd">F</span> up and down, arrows to turn, wheel or <span class="kbd">+</span>/<span class="kbd">−</span> to get closer; left drag orbits, right drag pans; <span class="kbd">Home</span> goes back to the objective. Options: <b>Area</b>, <b>Relief ×3</b>, <b>Ground photo</b>, <b>Night</b>, <b>Water (BMS)</b>, <b>Edit pieces</b> (select a piece and move it with the arrows).</p>
+  <div class="keep"><h2>Add an airbase (theater conversion projects)</h2>
+  <p>Right-click the map of the objective editor → <b>Add airbase here...</b>: choose the airbase to copy, listed by runway length, and give it a name. It appears at once in the list, so heading, <b>Replace base...</b>, 3D preview and the links work on it. <b>Build objects</b> gives it its own layout and runway numbers, levels the terrain under it, adds it to the campaign files and writes a <code>stations+ils.dat</code> line with a free TACAN channel, free frequencies and an ILS for each runway. Right-click it to remove it again.</p></div>
+  <div class="keep"><h2>Old grid from airbases (theater conversion projects)</h2>
+  <p>When the objects of an old add-on come out shifted on the new terrain, the old theater was drawn on another grid. This window compares its airbases with the real ones and works out that grid.</p></div>
+  <ol class="steps">
+    <li>In TerrainTool, tab 2, enter and save the real coordinates of the airbases.</li>
+    <li>Objective Studio → <b>Old grid from airbases...</b> → <b>Runways from the airbase list...</b>: every old airbase is paired by name with a real one. Correct the pairs by hand where needed, then <b>Find the runways and save</b> takes their runways from OpenStreetMap.</li>
+    <li>The table shows how far each airbase is from its place. The ones out of line start unticked. Tick or untick airbases, choose the degree (the window recommends one) and press <b>Fit</b>.</li>
+    <li><b>Save and Run Objects</b> puts all objectives back in place. <b>Remove old grid</b> goes back to no conversion.</li>
+  </ol>
+  <div class="note"><b>Wrong airbases in a theater</b>BMS takes the objectives from the campaign files, not from <code>CampObjData.XML</code>, so a theater can carry another theater's file and still fly. The Suite compares the two and, when they do not match, makes a correct file from the campaign in the work folder and says so. Nothing is written into BMS until you install.</div>
 </section>
 
 <!-- ───────────── 7 ───────────── -->
@@ -344,28 +365,72 @@ td:first-child { white-space: nowrap; font-weight: 600; }
     <figure><img src="shots/47_ce_squadrons_c.jpg"><figcaption><b>Figure 8.4</b> Squadrons by team, with aircraft and base.</figcaption></figure>
   </div>
   <p>Select a squadron (Squadrons tab or map): on the right, <b>Skin</b> chooses which texture set its aircraft wear, as "Skin set" in Mission Commander and with the same numbers (0 = default set of the model), with <b>3D view...</b> to see it. The full squadron window (Units → Units list → Open...) has the same <b>Skin</b> next to team, name, roster, fuel, aircraft type and base, and <b>Squad patch</b>: the theater's squadron patches with their picture, name and number (the properties panel shows the patch the squadron wears).</p>
-  <div class="keep"><h2>Toolbar</h2>
-  <p>The file buttons come first; the tools are in two menus: <b>Units</b> (Battalions &amp; brigades, Units list, Deploy divisions, Air defense plan, Convert unit types) and <b>Theater files</b> (Station ILS, ATC airbase voices, Campaign AI, TE lists, Campaign terrain).</p>
-  <table>
+  <h2>Toolbar</h2>
+  <p>The file buttons come first; the tools are in two menus: <b>Units</b> (Battalions &amp; brigades, Units list, Deploy divisions, Air defense plan, Convert unit types, Trim ground units) and <b>Theater files</b> (Station ILS, ATC airbase voices, Campaign AI, TE lists, Campaign terrain, Campaign triggers, TE weather).</p>
+  <table class="long">
     <tr><th>Button</th><th>What it does</th></tr>
     <tr><td>Open... / Save / Save As...</td><td>Save writes into the file you opened (in BMS you are asked once per session to back up the Campaign folder); for a project, into its <code>CampaignEdits</code> folder. Every replaced file goes to <code>Backup\&lt;date_time&gt;</code>.</td></tr>
     <tr><td>Backups...</td><td>Files replaced by Save / Save As, with Restore.</td></tr>
     <tr><td>Install into BMS...</td><td>Copies the file into the add-on (projects), with a backup.</td></tr>
     <tr><td>Validate</td><td>Checks the whole campaign and fills the validation list.</td></tr>
+    <tr><td>Start time...</td><td>The day and hour the campaign or TE starts, in the theater's local time or Zulu. Planned flights and moves can shift with it.</td></tr>
+    <tr><td>Export / import...</td><td>The objectives or the units of the open file as CSV (Excel, LibreOffice) or XML, to change values in a spreadsheet and bring them back (see below).</td></tr>
     <tr><td>Convert unit types...</td><td>For files of an old add-on: converts its units to the BMS 4.38 types.</td></tr>
     <tr><td>Air defense plan...</td><td>Moves a team's air defense battalions to the most important objectives and/or adds new ones (Figure 8.5).</td></tr>
     <tr><td>Deploy divisions...</td><td>Puts a team's brigades in front, second and reserve echelons behind the front.</td></tr>
     <tr><td>Battalions &amp; brigades...</td><td>Every battalion and brigade type of BMS 4.38: add units or change a unit's type.</td></tr>
-    <tr><td>Units list...</td><td>All units in a table with filters; problems in colour; double-click opens the unit window (Figure 8.7). Select several rows (<span class="kbd">Ctrl</span> or <span class="kbd">Shift</span> + click, <span class="kbd">Ctrl</span>+<span class="kbd">A</span> = all) to delete them with <b>Delete selected...</b> or give them to another team with <b>Set team...</b>.</td></tr>
+    <tr><td>Units list...</td><td>All units in a table with filters; problems in colour; double-click opens the unit window (Figure 8.7). Select several rows (<span class="kbd">Ctrl</span> or <span class="kbd">Shift</span> + click, <span class="kbd">Ctrl</span>+<span class="kbd">A</span> = all) to work on them together (see below).</td></tr>
+    <tr><td>Trim ground units...</td><td>Removes a percentage of the ground units, balanced by team and unit type and spread over the map (Figure 8.9).</td></tr>
     <tr><td>Station ILS...</td><td>TACAN, tower / ground / approach / ATIS frequencies and ILS per runway, checked against the base layouts.</td></tr>
     <tr><td>ATC airbase voices...</td><td>What the ATC says for every airbase: the Tower, Ground and Approach fragments of <code>stations+ils.dat</code>, recorded in <code>Falcon.tlk</code> for voice 12 (female) and 13 (male). Without its own Sounds folder a theater uses BMS's, which has only the Korea names. Listen to them (<b>Now</b>), write a <b>New name</b> (and <b>Say it as</b> if the voice reads it wrong), <b>Preview</b>, then <b>Make voices for selected</b>: the name, "Approach" and "Tower" are made with a Windows text-to-speech voice and a radio effect, as new fragments. <b>Install into BMS...</b> gives the theater its own Sounds folder (a copy of BMS's sounds, about 100 MB, the first time), writes the voice files and <code>stations+ils.dat</code> and sets <code>sounddir</code> in its .tdf, with a backup; <b>Restore...</b> undoes it. Not for Korea KTO. More Windows voices: Settings → Time &amp; language → Speech → Add voices.</td></tr>
     <tr><td>Campaign AI...</td><td>How far from the front AWACS, JSTARS, tankers, ECM, BAI, SAR and BARCAP fly, and the mission data, compared with Korea.</td></tr>
     <tr><td>TE lists...</td><td>The aircraft, battalions and naval units offered in the Tactical Engagement.</td></tr>
     <tr><td>Campaign terrain (.thr)...</td><td>The campaign terrain file (Figure 8.6).</td></tr>
-  </table></div>
+    <tr><td>Campaign triggers (.tri)...</td><td>Checks a campaign's trigger script and lists errors and warnings with their line, errors first: for example an event number outside the campaign's events, a condition BMS reads as always true, or a command that does nothing. <b>Open in Notepad</b> to change it, <b>Check again</b> to read it again.</td></tr>
+    <tr><td>TE weather (.fmap)...</td><td>Paints the weather map of a Tactical Engagement, or fills it with real weather (Figure 8.10).</td></tr>
+  </table>
   <figure><img src="shots/44_ce_airdef_c.jpg"><figcaption><b>Figure 8.5</b> Air defense plan: <b>Make the plan</b> only computes; untick the rows you do not want, then <b>Apply the ticked rows</b> (<span class="kbd">Ctrl</span>+<span class="kbd">Z</span> in the editor undoes it all).</figcaption></figure>
   <figure><img src="shots/45_ce_thr.jpg"><figcaption><b>Figure 8.6</b> The campaign terrain (.thr): ground cover, relief and rail per km². <b>Build from the New Terrain</b> remakes it from the theater's terrain; <b>Check ground links</b> and <b>Ground units in water...</b> find the problems.</figcaption></figure>
   <figure><img src="shots/43_ce_units.jpg"><figcaption><b>Figure 8.7</b> Units list: all units or by kind, team and type filters, <b>Only units with problems</b>, <b>Show on map</b>, <b>Open...</b>, <b>3D view...</b>, and on the left <b>Add squadron / battalion / brigade</b>, <b>Flyable aircraft...</b>, <b>Fix support elements</b>.</figcaption></figure>
+  <p>Right-click a squadron: <b>Change aircraft type...</b> and <b>Move to airbase...</b> (the airbases, airstrips and carriers of its team).</p>
+  <div class="keep"><h2>Several units at once</h2>
+  <p>In the Units list select the rows, then use the buttons under <b>Selected units</b>. Each one is a single step: <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> in the editor window undoes it.</p></div>
+  <ul>
+    <li><b>Delete selected...</b> – battalions, brigades with their battalions, task forces and squadrons. A summary shows first how many units go and which ones stay, with the reason: squadrons with planned flights, targets of planned flights, ships with squadrons aboard (select the squadrons too to delete them together). Flights and packages are not deleted here.</li>
+    <li><b>Set team...</b> – gives battalions, brigades and task forces to another team. A brigade takes its battalions along; a battalion moved alone leaves its brigade.</li>
+    <li><b>Hold position</b>, <b>Keep my orders</b>, <b>Give back to HQ</b> – who commands the units (below).</li>
+  </ul>
+  <div class="keep"><h2>Orders: HQ or yours</h2>
+  <figure class="narrow"><img src="shots/42_ce_orders_c.jpg"><figcaption><b>Figure 8.8</b> A brigade that holds its position. On the map it has a yellow padlock.</figcaption></figure></div>
+  <ul>
+    <li><b>Set by HQ</b> on: the campaign AI commands the battalion or brigade and replaces the orders you gave it. Off: it keeps your orders, objective and route, to the last.</li>
+    <li><b>Hold position</b>: it stays where it is, off the HQ and without a route. Move it on the map and it holds the new place. <b>Set by HQ</b> gives it back.</li>
+    <li>In a TE no HQ gives new orders, but a unit that is set by HQ may still withdraw in combat.</li>
+    <li><b>Task forces</b> have <b>Hold position</b> too, for example for ships that are the air defense of an area; it replaces their route. <b>BMS patrol</b> removes the hold or the route and lets BMS choose.</li>
+    <li>For ships a note says what BMS will do: ships that start in a port stay there, even with a route (start more than 1 km from the port to sail), and ships stop where their route passes less than 2 km from land. BMS follows a ship's route in straight lines and does not go around land.</li>
+  </ul>
+  <div class="keep"><h2>Trim ground units</h2>
+  <figure class="half"><img src="shots/49_ce_trim.jpg"><figcaption><b>Figure 8.9</b> Trim ground units: the preview counts what goes, team by team.</figcaption></figure></div>
+  <p>Fewer ground units make a lighter campaign. <b>Brigades</b>: the ones left stay at full strength. <b>Battalions inside the brigades</b>: every brigade stays in place, weaker. Air defense sites are left alone unless you tick them, and units that a planned flight has as target are kept.</p>
+  <div class="keep"><h2>Export / import</h2>
+  <p>Choose <b>Objectives</b> or <b>Units</b> and <b>CSV</b> or <b>XML</b>, then <b>Export...</b>. Change the values in the spreadsheet, save in the same format, <b>Import...</b>: the preview lists the changes, <b>Apply</b> makes them as one undo step. Rows are matched by <code>Id</code>: do not change that column. Nothing is added or removed, and only these fields change:</p></div>
+  <table>
+    <tr><th>Table</th><th>Fields you can change</th></tr>
+    <tr><td>Objectives</td><td>Owner, FirstOwner, Priority, Line</td></tr>
+    <tr><td>Brigades, battalions, task forces</td><td>Owner, X, Y</td></tr>
+    <tr><td>Brigades, battalions</td><td>Orders, Division, AssignedObjective</td></tr>
+    <tr><td>Battalions</td><td>Supply, Fatigue, Morale</td></tr>
+  </table>
+  <p>While <b>Auto front lines</b> is ticked, <code>Line</code> is left out of the import, because the front lines are computed again at once. The files go to the <code>Exports</code> folder of the theater (<b>Open folder</b>).</p>
+  <div class="keep"><h2>TE weather</h2>
+  <figure><img src="shots/48_ce_weather.jpg"><figcaption><b>Figure 8.10</b> TE weather: a map of Korea filled with real weather. The line at the top says whether BMS will fly it.</figcaption></figure></div>
+  <ol class="steps">
+    <li>Theater files → <b>TE weather (.fmap)...</b> and choose the <b>TE</b>.</li>
+    <li>Paint with the left button: choose the weather type and the brush <b>Size</b>; <b>Smooth borders</b> blends the edges. <b>Fill all</b> gives every cell the same type, <b>Load map...</b> takes another map of the same grid. Right-click a cell to see and change its pressure, temperature and wind.</li>
+    <li>Or <b>Real weather...</b>: the weather of a date and hour (UTC) from NOAA's GFS model, from 22 March 2021 up to 5 days ahead. About 35 MB is downloaded for each time and kept on your PC. It works on theaters whose place on Earth is known (Korea, Balkans, Israel, Mideast and theaters made with TerrainTool).</li>
+    <li>Close BMS and press <b>Save weather</b>. It writes the TE's <code>.fmap</code> and <code>.twx</code> next to the TE, with a backup of the files it replaces.</li>
+  </ol>
+  <div class="note"><b>A TE set to Sunny that still has clouds</b>BMS flies a painted map only in Map Model; in Deterministic mode it ignores it. <b>Save weather</b> switches the TE to Map Model: open the TE here and save, even without painting anything. A TE in the work folder counts only once the campaign files are installed into BMS.</div>
 </section>
 
 <!-- ───────────── 9 ───────────── -->
@@ -395,6 +460,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <p><b>Textures...</b> shows the textures of aircraft, helicopters, vehicles and ships with their liveries; a texture can be replaced (the old one is kept: <b>Backups...</b>) and checked in 3D. The Campaign Editor's 3D view opens it on the model shown.</p></div>
   <div class="keep"><h2>Check all models</h2>
   <p>Checks every model folder (LOD files, DOF and switch numbers, slots, liveries, textures, radius) and lists the problems; double-click opens the model; <b>Export...</b> writes a tab-separated file.</p></div>
+  <p><b>Check data</b> (Parent.dat tab) also measures every LOD: it warns when the radius is too small for the model and when the last LOD distance ends inside it (a town that disappears while you fly over it). <b>Suggest values</b> takes the radius from all LODs.</p>
 </section>
 
 <!-- ───────────── 10 ───────────── -->
@@ -412,9 +478,12 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <p><b>Restore...</b> undoes an installation: it removes what it added and puts back what it replaced.</p>
   <div class="note"><b>Shared 3D models</b>When the destination takes its models from the shared BMS objects folder (as most add-ons do), no model or texture is copied: the plan tells you which pieces would look different and which models are missing.</div>
   <div class="note"><b>Same name, other values</b>When the destination already has a record with the same name but different values (for example the same missile with another range), the plan stops and asks, one row per record or <b>Apply to all</b>: <b>Add as new</b> (the source's goes in with a new number, the destination's stays as it is for what already uses it), <b>Replace</b> (the destination's record gets the source's values and keeps its number: everything in the destination that uses it changes too, for example a weapon list or a radar shared by several aircraft) or <b>Keep</b> (the destination's record is used as it is). <b>Same-name records...</b> changes the choices and makes the plan again.</div>
-  <div class="note"><b>Cannot be installed</b>Some theaters have no 3D models of their own and use the shared ones of BMS, which the Suite never writes. An aircraft, vehicle or weapon whose 3D model exists only in the source theater cannot be shown there: the plan says it at the top, the summary shows <b>cannot be installed</b> and <b>Install</b> stays off. Choose a destination with its own models, or leave that item out.</div>
+  <div class="note"><b>Cannot be installed</b>Some theaters have no 3D models of their own and use the shared ones of BMS, which the Suite never writes. An aircraft, vehicle or weapon whose 3D model exists only in the source theater cannot be shown there: the plan says it at the top (also when the shared folder has a different model under the same number), the summary shows <b>cannot be installed</b> and <b>Install</b> stays off. Choose a destination with its own models, or leave that item out.</div>
   <div class="note"><b>Tactical Engagement</b>A new aircraft or helicopter also gets its squadron types from the source (the TE offers squadrons, not single aircraft) and a line in the destination's <code>TePlanes.lst</code>, with the picture and icon of a destination aircraft with the same flight model (or the same role) and its name in the theater's own interface files. The squadron's stores keep only the weapons the plan brings or the destination has. Picture and icon can be changed in the Campaign Editor (Theater files &rarr; TE lists).</div>
+  <div class="note"><b>The squadron's weapons</b>With <b>Also copy its squadron's weapons</b> (on by default) the weapons in the squadron's stores that the destination does not have are copied with the aircraft. Without it they are left out.</div>
   <div class="note"><b>Sim files</b>Tick <b>Copy the Sim files they need</b> to bring the missile and bomb data, the radar data and the flight models of AI-only aircraft too. A file the destination has the same is reused; a missing one is copied and added at the end of its list (<code>MisTypes.lst</code>, <code>BombTypes.lst</code>, <code>RadTypes.lst</code>, <code>AcTypes.lst</code>) and the record gets its new number; one with the same name but other contents is copied as <i>name</i>_<i>source</i> (or replaces the destination's, when you chose Replace). The flight models of the aircraft flyable in BMS are never copied, as the BMS developers ask. A destination that uses BMS's own <code>Data\Sim</code> first gets a Sim folder of its own (a copy of BMS's, <code>simdatadir</code> in its .tdf); BMS's own theaters are not changed. All of it is in the backup: <b>Restore...</b> puts the theater back.</div>
+  <div class="note"><b>What else comes along</b>With the Sim files a flight model also brings its cockpit folder with its 3D models, and its rack groups in <code>BmsRack.dat</code>; a weapon brings its weapon data record. Groups and files that the destination has with other contents get a new name, so its own aircraft are not touched. When the destination uses BMS's own cockpit folder nothing is written there: the plan says which folder to copy by hand.</div>
+  <div class="note"><b>To check</b>The plan also lists problems the destination already has in its database, such as missing or repeated record numbers, and textures that neither the source nor BMS has.</div>
   <div class="note"><b>Old add-ons</b>Aircraft and vehicles of an old BMS database (4.37 or older) are converted with the <b>4.37 Units Converter</b> (chapter 11): Database Interchange is for 4.38 → 4.38.</div>
 </section>
 
@@ -625,7 +694,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
 <section class="chapter">
   <h1><span class="num">15</span>Step by step: converting a 4.37 theater to 4.38</h1>
   <p>This chapter converts an add-on made for BMS 4.37 (classic terrain) into a BMS 4.38 theater with New Terrain: the terrain is made again from real data, the objectives, airbases and campaigns of the old add-on are carried over, and the result is installed as a new theater next to the old one. The Mideast 4.38 was made this way.</p>
-  <div class="warn"><b>Positions of the old add-on</b>A classic 4.37 theater has no geographic reference: its objectives are on its own grid, which is not the real world. The new terrain is the real world. The conversion moves the <b>airbases</b> onto the real runways (step 6), but cities, bridges and the other objectives stay at their old grid positions: check them in the Objective editor and move the ones that matter. TerrainTool has no window to fit a georeference to an old theater; a project that has one (like the Mideast) carries every position over through latitude/longitude.</div>
+  <div class="warn"><b>Positions of the old add-on</b>A classic 4.37 theater has no geographic reference: its objectives are on its own grid, which is not the real world. The new terrain is the real world. The conversion moves the <b>airbases</b> onto the real runways (step 6), but cities, bridges and the other objectives stay at their old grid positions. If they come out shifted, use <b>Old grid from airbases...</b> in Objective Studio (chapter 6): it works out the old grid from the airbases and carries every position over through latitude/longitude.</div>
 
   <div class="keep"><h2>Before you start</h2>
   <ul>
