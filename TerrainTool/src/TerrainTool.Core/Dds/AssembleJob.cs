@@ -52,12 +52,19 @@ public sealed class AssembleJob : TextureJob
         return c.Project.Theater.Name;
     }
 
-    private static string? OldTdf(TextureContext c)
+    private static string? OldTdf(TextureContext c) => OldTdf(c.Project.OldTheaterFolder);
+
+    /// <summary>Il .tdf del vecchio add-on, anche se l'installazione l'ha spento (.tdf.old, se il vecchio add-on e' quello in BMS).</summary>
+    public static string? OldTdf(string oldTheaterFolder)
     {
-        string dir = Path.Combine(c.Project.OldTheaterFolder, "TerrData", "TheaterDefinition");
+        string dir = Path.Combine(oldTheaterFolder, "TerrData", "TheaterDefinition");
         if (!Directory.Exists(dir)) return null;
         // il .tdf "base" (non le varianti con il trattino, es. -fl)
-        return Directory.EnumerateFiles(dir, "*.tdf").OrderBy(f => Path.GetFileName(f).Contains('-') ? 1 : 0).ThenBy(f => f.Length).FirstOrDefault();
+        var all = Directory.EnumerateFiles(dir, "*.tdf").ToList();
+        // spento dall'installazione: i _NT che restano sono quelli fatti dal tool
+        var off = Directory.EnumerateFiles(dir, "*.tdf" + TheaterInstaller.OldTdfSuffix).ToList();
+        if (off.Count > 0) all = all.Where(f => !f.EndsWith("_NT.tdf", StringComparison.OrdinalIgnoreCase)).Concat(off).ToList();
+        return all.OrderBy(f => Path.GetFileName(f).Contains('-') ? 1 : 0).ThenBy(f => f.Length - (off.Contains(f) ? TheaterInstaller.OldTdfSuffix.Length : 0)).FirstOrDefault();
     }
 
     public override (byte[]?, List<string>) Run(TextureContext c, IProgress<double> p, CancellationToken ct)
@@ -130,7 +137,9 @@ public sealed class AssembleJob : TextureJob
         File.WriteAllText(Path.Combine(nt, "Theater.txt"), c.Project.Theater.ToTheaterTxt());
 
         // 4) nuovo .tdf: stesse cartelle del vecchio add-on, nome diverso
-        string tdfName = Path.GetFileNameWithoutExtension(tdfPath) + "_NT";
+        string tdfFile = Path.GetFileName(tdfPath);
+        if (tdfFile.EndsWith(TheaterInstaller.OldTdfSuffix, StringComparison.OrdinalIgnoreCase)) tdfFile = tdfFile[..^TheaterInstaller.OldTdfSuffix.Length];
+        string tdfName = Path.GetFileNameWithoutExtension(tdfFile) + "_NT";
         string defDir = Path.Combine(root, "Terrdata", "theaterdefinition");
         Directory.CreateDirectory(defDir);
         // la mappa 2D (campmap) va in <add-on>\NT\Art\resource: artdir punta lì, il resto dell'interfaccia resta quello standard

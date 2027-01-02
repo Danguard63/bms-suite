@@ -189,7 +189,7 @@ public partial class MainWindow
             });
 
             string tdfDir = Path.Combine(_project.OldTheaterFolder, "TerrData", "TheaterDefinition");
-            bool hasTdf = Directory.Exists(tdfDir) && Directory.EnumerateFiles(tdfDir, "*.tdf").Any();
+            bool hasTdf = AssembleJob.OldTdf(_project.OldTheaterFolder) != null;
             rows.Add(new BuildRow
             {
                 Part = "Theater definition", State = hasTdf ? "Ready" : "Missing",

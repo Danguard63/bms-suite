@@ -87,7 +87,10 @@
                             <WrapPanel Margin="0,12,0,0">
                                 <Button Content="Choose area on the world map…" Click="OnPickArea" Margin="0,0,6,6"
                                         ToolTip="Drag a 1024 or 2048 km square on a world map; it sets size and centre and can fill the airbase list from OurAirports" />
-                                <Button Content="Fit center to airbases" Click="OnFitCenter" Margin="0,0,6,6" />
+                                <Button Content="Fit center to airbases" Click="OnFitCenter" Margin="0,0,6,6"
+                                        ToolTip="Puts the airbases in the middle of the map: for a new theater. It does not find the centre an old theater was made with" />
+                                <Button x:Name="OldCenterButton" Content="Find center of the old theater…" Click="OnFindOldCenter" Margin="0,0,6,6"
+                                        ToolTip="Old theater without New Terrain: finds its real centre by comparing its terrain (TERRAIN.BIL) with this project's heightmap. Before there is a heightmap, estimates it from the airbases" />
                                 <Button Content="Write Theater.txt" Click="OnWriteTheaterTxt" Margin="0,0,6,6" />
                                 <Button Content="Compare with Korea" Click="OnShowKorea" Margin="0,0,6,6" />
                                 <Button Content="Switch to standard projection…" Click="OnStandardProjection" Margin="0,0,6,6"

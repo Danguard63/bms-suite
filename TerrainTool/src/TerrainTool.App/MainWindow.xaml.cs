@@ -183,7 +183,11 @@ public partial class MainWindow : Window
     {
         ReadForm();
         Directory.CreateDirectory(_project.ProjectFolder);
-        _project.Save(_projectFile);
+        if (_project.Save(_projectFile) && GridOutdated.Files(_project) is { Count: > 0 } old)
+        {
+            Log($"⚠ The theater's centre or size changed: {old.Count} terrain files already made are on the old grid (marked 'outdated'). Check the source data (tab 3), then run the steps of tab 4, the Water DEM and the textures again");
+            Recalculate();
+        }
         RememberProject();
     }
 
@@ -370,6 +374,11 @@ public partial class MainWindow : Window
             else if (servers.Count > 1) sb.AppendLine($"⚠ More than one Server airbase: {string.Join(", ", servers.Select(r => r.Name))}");
             else sb.AppendLine($"Server airbase (PvP)  {servers[0].Name} ({servers[0].Base.Country})");
         }
+        if (GridOutdated.Files(_project) is { Count: > 0 } outdated)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"⚠ {outdated.Count} terrain files were made before the centre or size changed: run tab 4, the Water DEM and the textures again");
+        }
         InfoBox.Text = sb.ToString();
         PreviewBox.Text = t.ToTheaterTxt();
         Title = $"BMS New Terrain Tool — {t.Name}";
@@ -422,6 +431,12 @@ public partial class MainWindow : Window
     {
         var real = _baseRows.Where(r => r.Base.HasReal).Select(r => (r.Base.Lat, r.Base.Lon)).ToList();
         if (real.Count == 0) { MessageBox.Show(this, "No airbase with real coordinates.", "Center"); return; }
+        ReadForm();
+        if ((_project.Theater.SourceGeoref != null || OldTerrainFit.IsClassic(_project.OldTheaterFolder)) &&
+            MessageBox.Show(this, "This project converts an old theater, which was drawn on a centre of its own.\n\n" +
+                "This button only puts the airbases in the middle of the map: the centre it gives can be hundreds of km from the old one, and airbases and objectives would end up in the wrong place.\n\n" +
+                "'Find center of the old theater…' finds the real one. Fit the centre to the airbases anyway?",
+                "Center", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var c = CenterFinder.Fit(real);
         _loading = true;
         LatBox.Text = c.Lat.ToString("0.##", Ci);
@@ -429,6 +444,70 @@ public partial class MainWindow : Window
         _loading = false;
         Recalculate();
         Log($"Center fitted to {real.Count} airbases: {c.Lat.ToString(Ci)}°N {c.Lon.ToString(Ci)}°E");
+    }
+
+    private async void OnFindOldCenter(object sender, RoutedEventArgs e)
+    {
+        const string title = "Center of the old theater";
+        void Say(string s, MessageBoxImage i = MessageBoxImage.Information) => MessageBox.Show(this, s, title, MessageBoxButton.OK, i);
+        if (_procCts != null || _texCts != null) { Say("Wait for the running job to finish."); return; }
+        if (ReadForm() is { } err) { Say("Please fix first: " + err, MessageBoxImage.Warning); return; }
+        var t = _project.Theater;
+        if (t.Warp != null) { Say("This project already follows the georeferencing of the old theater: its centre is known."); return; }
+        if (OldTerrainFit.FindOldTerrain(_project.OldTheaterFolder) == null)
+        {
+            Say("No TERRAIN.BIL in the old theater's folder. Choose the old theater in 'Folders' (Old theater).", MessageBoxImage.Warning);
+            return;
+        }
+        SaveProject();   // the heightmap has to be newer than the last change of the grid
+        string C(double v) => v.ToString("0.####", Ci);
+        void SetCenter(double lat, double lon)
+        {
+            _loading = true;
+            LatBox.Text = C(lat); LonBox.Text = C(lon);
+            _loading = false;
+            SaveProject();
+            Recalculate();
+        }
+        OldCenterButton.IsEnabled = false;
+        try
+        {
+            if (OldTerrainFit.FindHeightmap(_project) == null)
+            {
+                var bases = _baseRows.Select(r => r.Base).ToList();
+                var est = await Task.Run(() => OldTerrainFit.EstimateFromAirbases(_project, bases));
+                if (est == null)
+                {
+                    Say("There is no heightmap made with the present centre yet, and fewer than 4 airbases of the old theater have a real position in tab 2.\n\n" +
+                        "Enter the real position of some airbases in tab 2, or set a centre roughly right, download the data (tab 3) and run the Heightmap step at full size (tab 4); then press this button again.");
+                    return;
+                }
+                Log($"Old theater, estimate from {est.Airbases} airbases: centre {C(est.CenterLat)}°N {C(est.CenterLon)}°E (airbases off by {est.MissMedianKm.ToString("0.#", Ci)} km, median)");
+                if (MessageBox.Show(this, $"Estimate from {est.Airbases} airbases: {C(est.CenterLat)}°N {C(est.CenterLon)}°E (now {C(t.CenterLat)}°N {C(t.CenterLon)}°E).\n\n" +
+                        "Use it? Then download the data (tab 3), run the Heightmap step at full size (tab 4) and press this button again: it compares the terrain itself and also corrects the old map where it is bent.",
+                        title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) SetCenter(est.CenterLat, est.CenterLon);
+                return;
+            }
+            Log("Old theater: comparing its terrain with the heightmap…");
+            var prog = new Progress<double>(f => OldCenterButton.Content = $"Comparing… {f * 100:0}%");
+            var r = await Task.Run(() => OldTerrainFit.Fit(_project, prog));
+            Log($"Old theater: centre {C(r.CenterLat)}°N {C(r.CenterLon)}°E, {r.Matches} places recognised, miss {r.MissMedianKm.ToString("0.0#", Ci)} km (median), 90% under {r.MissP90Km.ToString("0.0#", Ci)} km");
+            var g = t.CreateGrid();
+            var (x, y) = g.ToTheater(r.CenterLat, r.CenterLon);
+            double off = Math.Sqrt(Math.Pow(x - t.SizeMeters / 2, 2) + Math.Pow(y - t.SizeMeters / 2, 2)) / 1000;
+            bool move = off > 1;
+            string q = $"Centre of the old theater: {C(r.CenterLat)}°N {C(r.CenterLon)}°E\n" +
+                       $"{r.Matches} places recognised, {r.MissMedianKm.ToString("0.0#", Ci)} km off (median)" + (r.AirbaseShiftKm != null ? ", checked on the real runways" : "") + "\n\n" +
+                       (move ? $"The present centre is {off.ToString("0", Ci)} km away. " : "The present centre is right and stays. ") +
+                       "Use it, and carry the old objectives and campaign units over with this georeference" + (t.SourceGeoref != null ? " (it replaces the present one)" : "") + "?" +
+                       (move ? "\n\nThe terrain made so far has to be made again on the new centre." : "");
+            if (MessageBox.Show(this, q, title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            t.SourceGeoref = r.Warp;
+            if (move) SetCenter(r.CenterLat, r.CenterLon); else SaveProject();
+            Log("Georeference of the old theater saved: Run Objects and Apply object changes carry its positions over");
+        }
+        catch (Exception ex) { Log("Old theater: ERROR " + ex.Message); Say(ex.Message, MessageBoxImage.Warning); }
+        finally { OldCenterButton.Content = "Find center of the old theater…"; OldCenterButton.IsEnabled = true; }
     }
 
     private void OnWriteTheaterTxt(object sender, RoutedEventArgs e)
@@ -972,10 +1051,13 @@ public partial class MainWindow : Window
             foreach (var r in _texRows)
             {
                 var parts = r.Job.Inputs(ctx).Select(i =>
-                    $"{(i.Path != null ? "✓" : i.Required ? "✗" : "–")} {i.Role}{(i.Path != null && i.Size > 0 ? $" ({i.Size}²)" : "")}");
+                {
+                    bool outdated = i.Path != null && _project.Theater.OlderThanGrid(i.Path) && i.Path.StartsWith(_project.ProjectFolder, StringComparison.OrdinalIgnoreCase);
+                    return $"{(outdated ? "⚠" : i.Path != null ? "✓" : i.Required ? "✗" : "–")} {i.Role}{(i.Path != null && i.Size > 0 ? $" ({i.Size}²)" : "")}{(outdated ? " outdated: made before the centre changed" : "")}";
+                });
                 r.Inputs = string.Join("\n", parts);
             }
-            if (!Directory.Exists(ctx.TbOutput)) Log($"TB output folder does not exist yet: {ctx.TbOutput} (set it as the output folder in Terrain Builder)");
+            if (!_project.UseToolWaterDem && !Directory.Exists(ctx.TbOutput)) Log($"TB output folder does not exist yet: {ctx.TbOutput} (set it as the output folder in Terrain Builder)");
         }
         catch (Exception ex) { Log("Textures: " + ex.Message); }
     }
@@ -1072,6 +1154,10 @@ public partial class MainWindow : Window
         catch (Exception ex) { Log("Textures: " + ex.Message); return; }
         var todo = _texRows.Where(r => r.Run).ToList();
         if (todo.Count == 0) { Log("No texture job selected"); return; }
+        int stale = todo.SelectMany(r => r.Job.Inputs(ctx)).Where(i => i.Path != null && _project.Theater.OlderThanGrid(i.Path) && i.Path.StartsWith(_project.ProjectFolder, StringComparison.OrdinalIgnoreCase))
+            .Select(i => i.Path).Distinct().Count();
+        if (stale > 0 && MessageBox.Show(this, $"{stale} input maps were made before the theater's centre or size changed: the terrain would not match airbases and objectives.\n\n" +
+                "Run the steps of tab 4 and the Water DEM again first. Make the textures anyway?", "Outdated maps", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) { RefreshTex(); return; }
         Log(_project.UseToolWaterDem
             ? $"Water maps (Heightmap, WaterHeightmap, Depthmap, GlobalAlpha_Blue, Culling, FFT) from this tool's Water DEM: {_project.WaterDemOutput}"
             : $"Water maps from Terrain Builder's output: {ctx.TbOutput} (Water DEM… → 'Use these water maps' to use the tool's)");

@@ -18,6 +18,7 @@ public partial class App : Application
         // il processo finisce quando non resta nessuna finestra visibile (anche se una finestra e' stata creata ma mai mostrata,
         // o se l'avvio fallisce): cosi' non resta in memoria a bloccare TerrainTool.exe per il build
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        global::TerrainTool.Core.Dds.TheaterArtJob.TextMask = BannerText.Mask;
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.UnloadedEvent, new RoutedEventHandler((_, _) => ExitIfNoWindows()));
         try
         {

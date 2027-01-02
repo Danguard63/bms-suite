@@ -10,6 +10,9 @@ if (args.Length == 1 && args[0] == "--bulk-units") return BulkUnitsTests.Run() =
 if (args.Length == 1 && args[0] == "--ship-orders") return ShipOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--ground-orders") return GroundOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--airbase-targets") return AirbaseTargetsTests.Run() == 0 ? 0 : 1;
+if (args.Length == 1 && args[0] == "--theater-install") return TheaterInstallTests.Run() == 0 ? 0 : 1;
+if (args.Length == 1 && args[0] == "--old-terrain") return OldTerrainFitTests.Run() == 0 ? 0 : 1;
+if (args.Length == 6 && args[0] == "--old-terrain") return OldTerrainFitTests.Real(args[1], args[2], int.Parse(args[3]), double.Parse(args[4]), double.Parse(args[5]));
 if (args.Length == 2 && args[0] == "--weather-stats") return WeatherStats.Run(args[1]);
 if (args.Length >= 2 && args[0] == "--gfs-scan") return WeatherStats.Scan(args[1..]);
 if (args.Length == 3 && args[0] == "--gfs-korea") return WeatherStats.Korea(args[1], args[2]);
@@ -650,6 +653,8 @@ fail += RealWeatherTests.Source();
 fail += RealWeatherTests.Mapping();
 fail += CustomDemTests.Run();
 fail += AirbaseTargetsTests.Run();
+fail += OldTerrainFitTests.Run();
+fail += TheaterInstallTests.Run();
 fail += GroundOrdersTests.Run();
 fail += ShipOrdersTests.Run();
 
@@ -659,7 +664,9 @@ fail += ShipOrdersTests.Run();
   string bd = @"C:\Falcon BMS 4.38\Data", kc = Path.Combine(bd, "Campaign");
   if (Directory.Exists(kc)) {
     var files = Directory.EnumerateFiles(bd, "*.fmap", SearchOption.AllDirectories)
-      .Where(f => !f.Contains("WeatherMapsUpdates", StringComparison.OrdinalIgnoreCase)).Take(200).ToList();
+      .Where(f => !f.Contains("WeatherMapsUpdates", StringComparison.OrdinalIgnoreCase))
+      // old add-ons still carry maps of earlier BMS versions (59 cells, no version number): not BMS 4.38 files
+      .Where(f => { using var r = new BinaryReader(File.OpenRead(f)); return r.BaseStream.Length >= 4 && r.ReadInt32() is 5 or 8; }).Take(200).ToList();
     var bad = files.Where(f => !CC.WeatherMap.Read(f).ToBytes().AsSpan().SequenceEqual(File.ReadAllBytes(f))).ToList();
     E($"{files.Count} BMS .fmap files read and written back byte for byte ({string.Join(", ", bad.Select(Path.GetFileName))})", files.Count > 20 && bad.Count == 0);
     var sun8 = CC.WeatherMap.Read(Path.Combine(kc, "Sunny.fmap")).ToVersion(8);

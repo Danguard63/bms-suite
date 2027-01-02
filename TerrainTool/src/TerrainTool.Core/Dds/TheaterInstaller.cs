@@ -8,7 +8,9 @@ namespace TerrainTool.Core.Dds;
 ///   1. se l'add-on non c'e' in BMS, si copia quello vecchio (OldTheaterFolder);
 ///   2. si copiano sopra i file nuovi o cambiati della costruzione (quelli sostituiti vanno prima in Output\BmsBackup\&lt;data&gt;);
 ///   3. se terreno o oggetti cambiano, si tolgono le cache che BMS rifa' (come fa BmsInstaller);
-///   4. si aggiunge la riga del .tdf in theater.lst (dopo una copia di sicurezza).
+///   4. si aggiunge la riga del .tdf in theater.lst (dopo una copia di sicurezza);
+///   5. si spengono i .tdf del vecchio add-on che non possono piu' funzionare (OldTdfs): il Launcher rimette in theater.lst
+///      ogni *.tdf che trova nelle cartelle, percio' si rinominano in .tdf.old, non basta toglierli dall'elenco.
 /// Scrive solo dentro Data\&lt;add-on&gt; e in theater.lst; mai nella Korea o nel resto di BMS.
 /// Le copie di sicurezza: i file dell'add-on con il loro percorso relativo all'add-on, quelli di Data sotto "_Data\".
 /// </summary>
@@ -29,7 +31,12 @@ public sealed class TheaterInstaller
     public bool CopyOldAddOn { get; }
     public bool Listed { get; }
 
+    /// <summary>I .tdf del vecchio add-on da spegnere (relativi all'add-on): usano la stessa cartella del terreno nuovo, o una senza New Terrain.</summary>
+    public List<string> OldTdfs { get; } = new();
+
     public const string DataBackup = "_Data";
+    /// <summary>Aggiunto al nome di un .tdf spento (il Launcher cerca *.tdf).</summary>
+    public const string OldTdfSuffix = ".old";
 
     public TheaterInstaller(TheaterProject p)
     {
@@ -48,6 +55,7 @@ public sealed class TheaterInstaller
         else LstLine = AddOn + "\\" + Path.GetRelativePath(Source, tdf).Replace('/', '\\');
         CopyOldAddOn = !Directory.Exists(Target);
         if (CopyOldAddOn && !Directory.Exists(p.OldTheaterFolder)) Problems.Add($"{Target} is not in BMS and the old add-on {p.OldTheaterFolder} was not found");
+        if (tdf != null) FindOldTdfs(tdf);
         if (BmsInstaller.IsBmsRunning()) Problems.Add("Falcon BMS is running: close it first");
         Listed = LstLine != null && File.Exists(TheaterLst) && ReadLst().Any(l => Same(l, LstLine));
         foreach (var f in Directory.EnumerateFiles(Source, "*", SearchOption.AllDirectories))
@@ -60,6 +68,33 @@ public sealed class TheaterInstaller
     }
 
     public static string BackupsFolder(TheaterProject p) => Path.Combine(p.ProjectFolder, "Output", "BmsBackup");
+
+    /// <summary>Solo i .tdf che vengono dal vecchio add-on: quelli fatti dal tool (_NT) o aggiunti dall'utente in BMS restano.</summary>
+    private void FindOldTdfs(string newTdf)
+    {
+        string defs = Path.Combine("Terrdata", "theaterdefinition"), old = Path.Combine(_p.OldTheaterFolder, defs);
+        if (string.IsNullOrWhiteSpace(_p.OldTheaterFolder) || !Directory.Exists(old)) return;
+        string ours = TerrainDir(newTdf);
+        foreach (var f in Directory.EnumerateFiles(old, "*.tdf"))
+        {
+            string name = Path.GetFileName(f), rel = Path.Combine(defs, name), here = Path.Combine(Target, rel);
+            if (name.EndsWith("_NT.tdf", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!CopyOldAddOn && !File.Exists(here)) continue;
+            string dir = TerrainDir(File.Exists(here) ? here : f);
+            // un'altra cartella del terreno, gia' con il New Terrain: e' un teatro che funziona, non si tocca
+            string inAddOn = dir.StartsWith(AddOn + "\\", StringComparison.OrdinalIgnoreCase) ? dir[(AddOn.Length + 1)..] : "";
+            bool works = !dir.Equals(ours, StringComparison.OrdinalIgnoreCase) && dir.Length > 0 &&
+                         (File.Exists(Path.Combine(DataDir, dir, "NewTerrain", "Theater.txt")) ||
+                          CopyOldAddOn && inAddOn.Length > 0 && File.Exists(Path.Combine(_p.OldTheaterFolder, inAddOn, "NewTerrain", "Theater.txt")));
+            if (!works) OldTdfs.Add(rel);
+        }
+    }
+
+    private static string TerrainDir(string tdf) =>
+        (AssembleJob.ParseTdfList(File.ReadAllLines(tdf, Encoding.Latin1)).LastOrDefault(k => k.Key.Equals("terraindir", StringComparison.OrdinalIgnoreCase)).Value ?? "")
+            .Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+
+    private bool IsOldLine(string line) => OldTdfs.Any(r => Same(line.Replace('/', '\\'), AddOn + "\\" + r.Replace('/', '\\')));
 
     private static bool Same(string a, string b) => a.Trim().Trim('"').Equals(b.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
     private List<string> ReadLst() => File.Exists(TheaterLst) ? File.ReadAllLines(TheaterLst, Encoding.Latin1).ToList() : new List<string>();
@@ -79,6 +114,8 @@ public sealed class TheaterInstaller
             l.Add($"     {g.Key}: {g.Count()}");
         if (TerrainChanged || ObjectsChanged) l.Add("• Terrain or objects change: the cache files BMS rebuilds at the next start (terrain leveling, campaign terrain) are removed.");
         if (LstLine != null) l.Add(Listed ? "• theater.lst already lists the theater." : $"• theater.lst gets the line {LstLine} (a copy of the old file is saved first).");
+        if (OldTdfs.Count > 0)
+            l.Add($"• The old version of the theater is switched off, so that the Launcher shows only the new one: {string.Join(", ", OldTdfs.Select(Path.GetFileName))} → {OldTdfSuffix} (it has no terrain of its own for BMS 4.38). Its other files stay.");
         l.Add("");
         l.Add("Nothing else in BMS is touched (the Korea, Data\\Art, Data\\Sim and the other theaters stay as they are).");
         return string.Join("\n", l);
@@ -143,7 +180,17 @@ public sealed class TheaterInstaller
             if (k <= 40 || k % 200 == 0) log($"  Copied {rel}");
         }
         log(Changed.Count == 0 ? "  Files: already up to date in BMS" : $"  {Changed.Count} files copied into {Target}" + (Directory.Exists(BackupDir) ? $" (replaced files saved in {BackupDir})" : ""));
-        if (LstLine != null && !Listed) AddToLst(log);
+        foreach (var rel in OldTdfs)
+        {
+            string f = Path.Combine(Target, rel);
+            if (!File.Exists(f)) continue;
+            Check(f);
+            Backup(f, rel);
+            File.SetAttributes(f, FileAttributes.Normal);
+            File.Move(f, f + OldTdfSuffix, true);
+            log($"  Old theater switched off: {Path.GetFileName(f)} → {Path.GetFileName(f)}{OldTdfSuffix} (the Launcher does not list it any more)");
+        }
+        if (LstLine != null && (!Listed || ReadLst().Any(IsOldLine))) UpdateLst(log);
         log("  Done. Start BMS, choose the theater in the Launcher: the first start is slow (BMS rebuilds its cache files).");
     }
 
@@ -178,16 +225,17 @@ public sealed class TheaterInstaller
             { Check(f); File.Delete(f); log($"  Removed {Path.GetFileName(f)} (BMS rebuilds it from the XML files)"); }
     }
 
-    private void AddToLst(Action<string> log)
+    private void UpdateLst(Action<string> log)
     {
         Check(TheaterLst);
         var lines = ReadLst();
         if (File.Exists(TheaterLst)) Backup(TheaterLst, Path.Combine(DataBackup, "TerrData", "TheaterDefinition", "theater.lst"));
         while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-        lines.Add(LstLine!);
+        int gone = lines.RemoveAll(IsOldLine);
+        if (!lines.Any(l => Same(l, LstLine!))) lines.Add(LstLine!);
         Directory.CreateDirectory(Path.GetDirectoryName(TheaterLst)!);
         File.WriteAllText(TheaterLst, string.Join("\r\n", lines) + "\r\n", Encoding.Latin1);
-        log($"  theater.lst: added {LstLine}");
+        log($"  theater.lst: {LstLine}" + (gone > 0 ? ", old version of the theater removed" : " added"));
     }
 
     /// <summary>Toglie il teatro dall'elenco di BMS (theater.lst, dopo una copia): i file restano, il teatro non compare piu' nel Launcher.</summary>

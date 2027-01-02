@@ -714,7 +714,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
   <div class="keep"><h2>2 · Tab 1 · Theater &amp; projection</h2>
   <ol class="steps">
     <li><b>Size (km)</b> = the size of the old theater (1024 or 2048); <b>Map size (pixels)</b> 16384 or 32768.</li>
-    <li><b>Center latitude / longitude</b>: if imported “with position”, leave them. Otherwise put the centre of the old map; <b>Fit center to airbases</b> helps. Do not change the centre after step 4: the old objectives follow the grid, not the coordinates.</li>
+    <li><b>Center latitude / longitude</b>: if imported “with position”, leave them. Otherwise press <b>Find center of the old theater...</b>: before there is a heightmap it estimates the centre from the airbases of tab 2; after the Heightmap step (tab 4, full size) press it again and it compares the old terrain with the real one and keeps the georeference that carries the old objectives over. Do not use <b>Fit center to airbases</b> here: it only puts the airbases in the middle, even hundreds of km from the old centre. If the centre changes after step 4, the maps already made are marked outdated and have to be made again.</li>
     <li><b>Min / Max height (ft)</b>, <b>Name in BMS</b> (e.g. “Balkans 4.38”, different from the old theater so both can stay installed), <b>Description in BMS</b>.</li>
     <li><b>Folders</b>: <b>Korea NewTerrain (read-only)</b> → <b>...</b> → <code>Data\TerrData\Korea\NewTerrain</code>. <b>Old theater (read-only)</b> → <b>...</b> → the folder of the old add-on. This is what makes it a conversion: objects, campaigns, art and the theater definition are read from there.</li>
     <li><b>Compare with Korea</b>, <b>Write Theater.txt</b>, <b>Save</b>.</li>
@@ -732,7 +732,7 @@ td:first-child { white-space: nowrap; font-weight: 600; }
 
   <div class="keep"><h2>5 · Tab 7 · Theater content</h2>
   <ol class="steps">
-    <li><b>2D map</b> sub-tab: run <b>2D map (campmap)</b>, then <b>Theater art (flags, backgrounds, patches)</b>. Theater art starts from the BMS 4.38 art and adds the old add-on's images; it remakes the small maps of the UI on the new grid.</li>
+    <li><b>2D map</b> sub-tab: run <b>2D map (campmap)</b>, then <b>Theater art (flags, backgrounds, patches)</b>. Theater art starts from the BMS 4.38 art and adds the old add-on's images; it remakes the small maps of the UI on the new grid. If the old add-on still has the Korea's banner at the bottom of the screens, the theater's name is written there (Art Editor changes it).</li>
     <li><b>UI art</b> sub-tab → <b>Open the Art Editor</b> → open this project: <b>Check</b> lists the old images with wrong sizes; replace or <b>Reset to BMS 4.38</b>; <b>Save</b>.</li>
     <li><b>Sim Editor</b> (button at the top of TerrainTool; only if the add-on changed BMS data): write the database changes in <b>Database changes (DbEdits.txt)</b> → <b>Save</b>; Sim files with <b>Copy a BMS Sim file to SimOverrides...</b> and edit them in <b>Open SimOverrides</b>. Press <b>Check SAM systems &amp; positions</b> (tick <b>Only problems</b>) after the objects are built (step 6). Aircraft and vehicles of the old add-on: the <b>4.37 Units Converter</b> after the install (chapter 11).</li>
   </ol></div>

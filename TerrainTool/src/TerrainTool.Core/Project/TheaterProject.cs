@@ -58,7 +58,13 @@ public sealed class TheaterProject
 
     private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
 
-    public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, Opts));
+    /// <summary>Saves the project. True if the theater's centre or size changed since the last save (Theater.GridChangedUtc is set).</summary>
+    public bool Save(string path)
+    {
+        bool changed = Theater.NoteGridChange();
+        File.WriteAllText(path, JsonSerializer.Serialize(this, Opts));
+        return changed;
+    }
 
     /// <summary>
     /// Legge il progetto. Se la cartella del progetto è stata spostata (es. tutti i tool messi in C:\BMS Suite), ProjectFolder
@@ -67,6 +73,7 @@ public sealed class TheaterProject
     public static TheaterProject Load(string path)
     {
         var p = JsonSerializer.Deserialize<TheaterProject>(File.ReadAllText(path), Opts) ?? new TheaterProject();
+        p.Theater.GridKey ??= p.Theater.CurrentGridKey();
         string here = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string old = p.ProjectFolder;
         if (!string.IsNullOrWhiteSpace(old) && !string.Equals(Path.GetFullPath(old).TrimEnd('\\', '/'), here.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)

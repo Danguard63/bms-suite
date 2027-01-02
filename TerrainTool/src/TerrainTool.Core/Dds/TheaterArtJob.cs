@@ -28,11 +28,12 @@ public sealed class TheaterArtJob : TextureJob
     /// (posto, numero della bandiera da mettere nella squadra, disegno della bandiera orizzontale: x,y in 0..1 → colore).
     /// Ogni squadra deve avere un posto suo: nel TE BMS sposta una squadra con una bandiera gia' usata sul primo posto libero
     /// (SetupTeamListValues), e il posto 0 e' del team neutro XX. UAE: posto 7 (NATO, che il Mideast non usa), striscia rossa
-    /// verticale e poi verde, bianco, nero.
+    /// verticale e poi verde, bianco, nero. Si disegna solo se il teatro ha quel paese e non ha gia' una bandiera sua in quel
+    /// posto (es. l'Iran nel Pakistan).
     /// </summary>
-    public static readonly (string Slot, byte Flag, Func<double, double, (byte R, byte G, byte B)> Draw)[] DrawnFlags =
+    public static readonly (string Slot, byte Flag, string[] Countries, Func<double, double, (byte R, byte G, byte B)> Draw)[] DrawnFlags =
     {
-        ("NATO", 7, (x, y) => x < 0.25 ? ((byte)200, (byte)16, (byte)46) : y < 1.0 / 3 ? ((byte)0, (byte)115, (byte)47) : y < 2.0 / 3 ? ((byte)248, (byte)248, (byte)248) : ((byte)0, (byte)0, (byte)0)),
+        ("NATO", 7, new[] { "UAE", "U.A.E", "Emirates" }, (x, y) => x < 0.25 ? ((byte)200, (byte)16, (byte)46) : y < 1.0 / 3 ? ((byte)0, (byte)115, (byte)47) : y < 2.0 / 3 ? ((byte)248, (byte)248, (byte)248) : ((byte)0, (byte)0, (byte)0)),
     };
 
     /// <summary>Immagine RGB w×h della bandiera: orizzontale, o verticale (ruotata di 90° in senso orario, l'asta in alto, come
@@ -98,6 +99,54 @@ public sealed class TheaterArtJob : TextureJob
     // (le mappe piccole - CAMP_SMAP, IA_MAP_TGA, REVI_MAP_TGA, KOREA_256, JSTARS_MAP, PAK_* - non si prendono dal vecchio
     //  add-on: sono del terreno 4.36 e non combaciano con il teatro nuovo; si rifanno, vedi SmallMaps)
     private static readonly string[] MainTheaterImages = { "KoreaKTO", "KoreaTvT" };
+
+    /// <summary>
+    /// Disegna una scritta (testo, larghezza, altezza → un valore per pixel: vero = testo), centrata. La mette il programma con
+    /// la finestra (App): qui non c'e' un modo di disegnare caratteri. Null = le scritte della Korea restano.
+    /// </summary>
+    public static Func<string, int, int, bool[]>? TextMask { get; set; }
+
+    // le scritte della Korea che i vecchi add-on si portano dietro ("KOREA THEATER OPERATION", "KOREA TEAM VS TEAM", BMS 4.36):
+    // MD5 dei pixel BGRA
+    private static readonly HashSet<string> KoreaBanners = new(StringComparer.OrdinalIgnoreCase) { "C95080B117EE0FEB72D09A92C0E4F686", "E7BDFCB316AC3F0FDA9753B57F375967" };
+
+    /// <summary>Vero se il vecchio add-on non ha una scritta sua: manca, e' quella della 4.38 o quella della Korea 4.36.</summary>
+    public static bool IsKoreaBanner(ResourceBundle old, ResourceBundle stock, string name)
+    {
+        if (old.Find(name) is not { IsImage: true } o) return true;
+        if (stock.Find(name) is { IsImage: true } s && Same(stock, s, old, o)) return true;
+        return KoreaBanners.Contains(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(old.ToBgra(o))));
+    }
+
+    /// <summary>Il nome del teatro come scritta: maiuscolo, senza trattini bassi.</summary>
+    public static string BannerText(string theater) => Regex.Replace(theater.Replace('_', ' '), @"\s+", " ").Trim().ToUpperInvariant();
+
+    /// <summary>Scrive il testo al posto della scritta: fondo trasparente (magenta) se l'immagine lo usa, altrimenti il suo colore di fondo.</summary>
+    public static bool DrawBanner(ResourceBundle b, string name, string text)
+    {
+        if (TextMask == null || b.Find(name) is not { IsImage: true } e) return false;
+        int w = e.Width, h = e.Height;
+        var old = b.ToBgra(e);
+        bool keyed = (e.Flags & 0x40000000) != 0;
+        var (r, g, bl) = keyed ? ((byte)255, (byte)0, (byte)255) : (old[2], old[1], old[0]);
+        byte ink = !keyed && r + g + bl > 384 ? (byte)0 : (byte)255;   // fondo chiaro: testo nero
+        var mask = TextMask(text, w, h);
+        var rgb = new byte[w * h * 3];
+        for (int i = 0; i < w * h; i++)
+            if (mask[i]) rgb[3 * i] = rgb[3 * i + 1] = rgb[3 * i + 2] = ink;
+            else { rgb[3 * i] = r; rgb[3 * i + 1] = g; rgb[3 * i + 2] = bl; }
+        b.SetImageRgb(name, rgb, w, h, keyed);
+        return true;
+    }
+
+    /// <summary>I nomi di paesi e squadre nel Theater.irc di un teatro (TXT_COUNTRY_n, TXT_TEAM_n).</summary>
+    public static List<string> CountryNames(IEnumerable<string> irc) =>
+        irc.Select(l => Regex.Match(l, @"^\s*\[ADDTEXT\]\s+TXT_(?:COUNTRY|TEAM)_\d+\s+""([^""]*)""", RegexOptions.IgnoreCase))
+           .Where(m => m.Success).Select(m => m.Groups[1].Value.Trim()).ToList();
+
+    /// <summary>La bandiera disegnata serve solo a un teatro che ha quel paese tra le squadre.</summary>
+    public static bool WantsDrawnFlag(string[] countries, IEnumerable<string> names) =>
+        names.Any(n => countries.Any(c => Regex.IsMatch(n, @"\b" + Regex.Escape(c) + @"\b", RegexOptions.IgnoreCase)));
     // (PAK e ADDPACK no: nella 4.38 sono gli sfondi delle finestre Priorities e Add package, non del teatro; quelli del
     //  vecchio add-on sono della 4.36, con le scritte disegnate sopra e un altro formato, e rovinano le finestre)
     private static readonly string[] IntelImages = Array.Empty<string>();
@@ -146,6 +195,16 @@ public sealed class TheaterArtJob : TextureJob
         Dictionary<string, (byte[] Rgb, bool Key)> small;
         try { small = SmallMaps(c, baseArt, notes, ct); }
         catch (Exception ex) { small = new(); notes.Add("Small maps not made: " + ex.Message); }
+        var countries = Old(@"main\theater.irc", @"_FHD\main\theater.irc") is { } irc ? CountryNames(File.ReadAllLines(irc, Encoding.Latin1)) : new();
+        // scritta in basso nelle schermate: se il vecchio add-on ha solo quella della Korea, il nome del teatro
+        var koreaBanners = new HashSet<string>();
+        if (Old(@"_FHD\Main.idx", @"resource\main.idx") is { } om && FindCI(baseArt, @"_FHD\Main.idx") is { } bm)
+        {
+            var ob = ResourceBundle.Load(om); var sb = ResourceBundle.Load(bm);
+            koreaBanners = MainTheaterImages.Where(n => IsKoreaBanner(ob, sb, n)).ToHashSet();
+        }
+        else koreaBanners = MainTheaterImages.ToHashSet();
+        string banner = BannerText(AssembleJob.TheaterDisplayName(c));
         int k = 0;
         foreach (var (baseRel, oldRels, names, addMissing) in jobs)
         {
@@ -176,13 +235,22 @@ public sealed class TheaterArtJob : TextureJob
             if (smallDone.Count > 0) notes.Add($"   {baseRel}: made from the new theater: {string.Join(", ", smallDone)}");
             // bandiere disegnate per squadre che BMS non ha (es. UAE): nel posto indicato da DrawnFlags
             if (names != null && names.Contains("OOB_FLAGS_" + FlagSlots[0]))
-                foreach (var (slot, _, draw) in DrawnFlags)
+                foreach (var (slot, _, who, draw) in DrawnFlags)
                 {
+                    if (!WantsDrawnFlag(who, countries)) continue;
+                    if (changedNames.Any(n => n.StartsWith("OOB_FLAGS_" + slot, StringComparison.OrdinalIgnoreCase) || n.Equals("SMFLGS_" + slot, StringComparison.OrdinalIgnoreCase)))
+                    { notes.Add($"   {baseRel}: flag slot {slot} keeps the old add-on's flag"); continue; }
                     var made = new List<string>();
                     foreach (var (n, vertical, dark) in new[] { ("OOB_FLAGS_" + slot, true, false), ("OOB_FLAGS_" + slot + "_DRK", true, true), ("OOB_FLAGS_" + slot + "_HRZ", false, false), ("SMFLGS_" + slot, false, false) })
                         if (b.Find(n) is { IsImage: true } fe) { b.SetImageRgb(n, FlagImage(draw, fe.Width, fe.Height, vertical, dark), fe.Width, fe.Height); made.Add(n); }
                     if (made.Count > 0) { changed++; notes.Add($"   {baseRel}: flag slot {slot} drawn ({string.Join(", ", made)})"); }
                 }
+            if (names != null && names.Contains(MainTheaterImages[0]))
+            {
+                var drawn = koreaBanners.Where(n => DrawBanner(b, n, banner)).ToList();
+                if (drawn.Count > 0) { changed++; notes.Add($"   {baseRel}: '{banner}' written in place of the Korea's banner ({string.Join(", ", drawn)}); Art Editor changes it"); }
+                else if (koreaBanners.Count > 0) notes.Add($"   {baseRel}: the banner at the bottom of the screens still names the Korea: change it in Art Editor");
+            }
             // la mappa piccola dell'Instant Action fatta dal lavoro 2D map
             string outIdx = Path.Combine(outArt, baseRel.Replace("Resource", "resource").Replace('\\', Path.DirectorySeparatorChar));
             if (baseRel.Equals(@"_FHD\Main.idx", StringComparison.OrdinalIgnoreCase) && File.Exists(outIdx))

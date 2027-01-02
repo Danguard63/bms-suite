@@ -50,9 +50,26 @@ public sealed class TheaterConfig
     /// </summary>
     public TheaterWarp? SourceGeoref { get; set; }
 
-    /// <summary>When the theater grid last changed (switch to the standard projection): terrain data made before (photoreal
-    /// tiles marked done, BMS campaign terrain caches) are in the old grid and are made again.</summary>
+    /// <summary>When the theater grid last changed (centre or size edited, switch to the standard projection): terrain data made
+    /// before (GIS outputs, photoreal tiles marked done, BMS campaign terrain caches) are in the old grid and are made again.</summary>
     public DateTime? GridChangedUtc { get; set; }
+
+    /// <summary>Grid of the last save, to notice a change (null in projects of older versions: taken when they are opened).</summary>
+    public string? GridKey { get; set; }
+
+    /// <summary>What the grid depends on.</summary>
+    public string CurrentGridKey() => string.Create(CultureInfo.InvariantCulture, $"{SizeKm}|{MapSizePixels}|{ScaleFactor:R}|")
+        + (Warp != null ? Warp.GdalPipeline() : string.Create(CultureInfo.InvariantCulture, $"{CenterLat:R}|{CenterLon:R}"));
+
+    /// <summary>Called at every save: dates the change when the grid is not the one of the last save. True if it changed.</summary>
+    public bool NoteGridChange()
+    {
+        string now = CurrentGridKey();
+        bool changed = GridKey != null && GridKey != now;
+        if (changed) GridChangedUtc = DateTime.UtcNow;
+        GridKey = now;
+        return changed;
+    }
 
     /// <summary>True if a file was made before the last change of the grid.</summary>
     public bool OlderThanGrid(string file) => GridChangedUtc is { } t && File.GetLastWriteTimeUtc(file) < t;
