@@ -10,6 +10,7 @@ if (args.Length == 1 && args[0] == "--bulk-units") return BulkUnitsTests.Run() =
 if (args.Length == 1 && args[0] == "--ship-orders") return ShipOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--ground-orders") return GroundOrdersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--airbase-targets") return AirbaseTargetsTests.Run() == 0 ? 0 : 1;
+if (args.Length == 1 && args[0] == "--objective-numbers") return ObjectiveNumbersTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--theater-install") return TheaterInstallTests.Run() == 0 ? 0 : 1;
 if (args.Length == 1 && args[0] == "--old-terrain") return OldTerrainFitTests.Run() == 0 ? 0 : 1;
 if (args.Length == 6 && args[0] == "--old-terrain") return OldTerrainFitTests.Real(args[1], args[2], int.Parse(args[3]), double.Parse(args[4]), double.Parse(args[5]));
@@ -655,6 +656,7 @@ fail += CustomDemTests.Run();
 fail += AirbaseTargetsTests.Run();
 fail += OldTerrainFitTests.Run();
 fail += TheaterInstallTests.Run();
+fail += ObjectiveNumbersTests.Run();
 fail += GroundOrdersTests.Run();
 fail += ShipOrdersTests.Run();
 

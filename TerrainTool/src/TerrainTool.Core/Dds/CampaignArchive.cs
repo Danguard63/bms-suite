@@ -242,6 +242,18 @@ public static class CampaignArchive
         return j < 0 ? -1 : from + j;
     }
 
+    /// <summary>Numero, nome e posizione (piedi) di ogni obiettivo dell'archivio; null se non ne ha.</summary>
+    public static List<TerrainTool.Core.Campaign.ObjectiveNumbers.Item>? ObjectiveItems(string path)
+    {
+        var files = Read(path);
+        int idx = files.FindIndex(f => f.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase));
+        if (idx < 0) return null;
+        var data = files[idx].Data;
+        var raw = Expand(data.AsSpan(10), BitConverter.ToInt32(data, 2));
+        return ParseObjectives(raw, BitConverter.ToInt16(data, 0))
+            .Select(r => new TerrainTool.Core.Campaign.ObjectiveNumbers.Item(r.CampId, r.Name, BitConverter.ToDouble(raw, r.PosAt), BitConverter.ToDouble(raw, r.PosAt + 8))).ToList();
+    }
+
     /// <summary>Tipo (indice CT) e numero di oggetti di ogni record obiettivo dell'archivio, per CampId; null se non ha obiettivi.</summary>
     public static Dictionary<int, (int Ct, int Features)>? ObjectiveTypes(string path)
     {

@@ -115,10 +115,11 @@ public static class GeorefMigration
     }
 
     /// <summary>
-    /// Units, waypoints and bullseye of a campaign or TE file, from the old add-on's grid to this theater's (campaign grid cells).
-    /// Objectives are not touched: Apply object changes writes their positions. Returns a one-line summary.
+    /// Units (with the place they are ordered to), waypoints and bullseye of a campaign or TE file, from the old add-on's grid to this theater's (campaign grid cells).
+    /// Objectives are not touched: Apply object changes writes their positions. If it already did (objectivesMoved), squadrons
+    /// go exactly on their airbase, which may have moved to its real runways. Returns a one-line summary.
     /// </summary>
-    public static string Reproject(CampaignDoc d, TheaterGrid g)
+    public static string Reproject(CampaignDoc d, TheaterGrid g, bool objectivesMoved = false)
     {
         if (!g.Reprojects) return "same grid, nothing to do";
         int units = 0, wps = 0;
@@ -126,8 +127,16 @@ public static class GeorefMigration
         {
             foreach (var u in d.Units.Units)
             {
-                var (x, y) = g.FromSourceGrid(u.X, u.Y);
-                if (x != u.X || y != u.Y) { d.Units.SetPosition(u, x, y); units++; }
+                int ox = u.X, oy = u.Y;
+                var (x, y) = g.FromSourceGrid(ox, oy);
+                if (objectivesMoved && u.Kind == UnitKind.Squadron && d.Obj(u.Airbase) is { } ab && Math.Max(Math.Abs(ab.X - x), Math.Abs(ab.Y - y)) <= 50) { x = ab.X; y = ab.Y; }
+                if (u.IsGround && d.Units.Dest(u) is var (dx, dy) && (dx != 0 || dy != 0))
+                {
+                    // an order next to the unit stays next to it (rounding would turn "hold here" into a move)
+                    var (ex, ey) = Math.Max(Math.Abs(dx - ox), Math.Abs(dy - oy)) <= 3 ? (x + dx - ox, y + dy - oy) : g.FromSourceGrid(dx, dy);
+                    if (ex != dx || ey != dy) d.Units.SetDest(u, ex, ey);
+                }
+                if (x != ox || y != oy) { d.Units.SetPosition(u, x, y); units++; }
                 for (int i = 0; i < u.Waypoints.Count && i < u.WpAt.Length; i++)
                 {
                     var w = u.Waypoints[i];

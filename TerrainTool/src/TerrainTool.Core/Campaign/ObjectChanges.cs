@@ -100,6 +100,21 @@ public static class ObjectChangeApplier
                 if (!jobs.Any(j => j.Dst.Equals(Path.GetFileName(f), StringComparison.OrdinalIgnoreCase))) jobs.Add((FindIn(campEdits, Path.GetFileName(f)) ?? f, Path.GetFileName(f)));
         int fromEdits = jobs.Count(j => j.Src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase));
         if (fromEdits > 0) notes.Add($"{fromEdits} file(s) taken from the campaign editor's saves ({campEdits}), updated there too");
+        // files with an objective numbering of their own (not CampObjData.XML's): reference number → number in that file
+        var numbers = new Dictionary<string, Dictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
+        if (File.Exists(srcXml))
+        {
+            var refItems = ObjectiveNumbers.Items(TheaterCampObj.ReadXml(srcXml).Values).ToList();
+            foreach (var (src, name) in jobs)
+            {
+                List<ObjectiveNumbers.Item>? items;
+                try { items = CampaignArchive.ObjectiveItems(src); }
+                catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IndexOutOfRangeException) { continue; }   // PatchArchive reports it
+                if (items == null || ObjectiveNumbers.Map(refItems, items) is not { } map) continue;
+                numbers[name] = map;
+                notes.Add($"{name}: numbers its objectives differently from CampObjData.XML, matched by name and place: {map.Count} of {refItems.Count}");
+            }
+        }
         // objective network (objective editor): new objectives and links, written before the moves so that a new airbase
         // gets its place, heading, layout type and pieces from Run Objects like the old add-on's airbases
         var netDone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -112,6 +127,7 @@ public static class ObjectChangeApplier
                 var d = CampaignDoc.Load(src, netDb.ClassOf);
                 if (d.Units?.Error != null) { notes.Add($"{name}: units not readable ({d.Units.Error}), network edits not written in it"); continue; }
                 if (!d.ObjectivesOwn) continue;
+                if (numbers.ContainsKey(name)) { notes.Add($"{name}: objective numbers of its own, network edits not written in it"); continue; }
                 var log = net.ApplyTo(d);
                 d.Save(Path.Combine(campOut, name));
                 netDone.Add(name);
@@ -123,7 +139,10 @@ public static class ObjectChangeApplier
         foreach (var (src, name) in jobs)
         {
             string dst = Path.Combine(campOut, name);
-            var log = CampaignArchive.PatchArchive(netDone.Contains(name) ? dst : src, dst, set.Moves);
+            int noMatch = 0;
+            var moves = numbers.TryGetValue(name, out var map) ? ObjectiveNumbers.Translate(set.Moves, map, out noMatch) : set.Moves;
+            var log = CampaignArchive.PatchArchive(netDone.Contains(name) ? dst : src, dst, moves);
+            if (log != null && noMatch > 0) notes.Add($"{name}: {noMatch} changed objectives not found by name and place, left as they are in this file");
             if (log == null && netDone.Contains(name) && src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase)) File.Copy(dst, src, true);
             if (log == null) continue;
             patched++;
@@ -138,15 +157,24 @@ public static class ObjectChangeApplier
         var grid = new TerrainTool.Core.Theater.TheaterGrid(p.Theater);
         if (grid.Reprojects)
         {
-            var udb = CampaignDb.Load(DbDirs(p).Where(Directory.Exists));
+            // units of the old add-on's files are numbered as in its own database: with the new one they may not be readable
+            var dbs = DbDirs(p).Where(Directory.Exists).Reverse().Select(x => new Lazy<CampaignDb>(() => CampaignDb.Load(new[] { x }))).ToList();
             foreach (var (src, name) in jobs)
             {
                 if (src.StartsWith(campEdits, StringComparison.OrdinalIgnoreCase)) continue;
                 string dst = Path.Combine(campOut, name);
                 if (!File.Exists(dst)) continue;
-                var d = CampaignDoc.Load(dst, udb.ClassOf);
-                string log = TerrainTool.Core.Theater.GeorefMigration.Reproject(d, grid);
+                CampaignDoc? d = null;
+                foreach (var db in dbs)
+                {
+                    var t = CampaignDoc.Load(dst, db.Value.ClassOf);
+                    if (d == null || t.Units?.Error == null) d = t;
+                    if (t.Units?.Error == null) break;
+                }
+                if (d == null) { notes.Add($"{name}: no objects database to read its units with, units NOT moved"); continue; }
+                string log = TerrainTool.Core.Theater.GeorefMigration.Reproject(d, grid, objectivesMoved: true);
                 d.Save(dst);
+                if (d.Units?.Error != null) notes.Add($"{name}: WARNING, objectives moved but units NOT moved: do not use this file in BMS");
                 notes.Add($"{name}: {log}");
             }
             // campaign regions (<theater>.pak) of the old add-on, resampled; a copy in CampaignEdits was converted with the project
@@ -165,7 +193,7 @@ public static class ObjectChangeApplier
         // tipi degli obiettivi coerenti con le disposizioni attuali (un giro precedente di Objects puo' aver lasciato CT di copie che non esistono piu')
         // (theater conversion only: an installed theater keeps the types it has, except the objectives changed here)
         if (!p.IsInstalledTheater)
-        try { SyncTypes(p, campOut, oldCamp, campEdits, jobs, notes); }
+        try { SyncTypes(p, campOut, oldCamp, campEdits, jobs, numbers, notes); }
         catch (Exception ex) { notes.Add("Objective types not checked: " + ex.Message); }
 
         // CampObjData.XML completo: gli obiettivi del modello del TE che non vi hanno una voce (es. Mideast 5200 "Doha Seaport North",
@@ -276,7 +304,8 @@ public static class ObjectChangeApplier
     /// numero di oggetti, altrimenti quello della disposizione originale dell'add-on (basi e ponti tolti che negli archivi con
     /// unita' restano com'erano). I CT inesistenti nel database installato vengono segnalati.
     /// </summary>
-    private static void SyncTypes(TheaterProject p, string campOut, string oldCamp, string campEdits, List<(string Src, string Dst)> jobs, List<string> notes)
+    private static void SyncTypes(TheaterProject p, string campOut, string oldCamp, string campEdits, List<(string Src, string Dst)> jobs,
+                                  Dictionary<string, Dictionary<int, int>> numbers, List<string> notes)
     {
         string addOn = p.AddOnName;
         string ctXml = p.IsInstalledTheater ? Path.Combine(ObjectsJob.InstalledObjectsOut(p), "Falcon4_CT.xml")
@@ -303,6 +332,13 @@ public static class ObjectChangeApplier
             if (origOcd.TryGetValue(campId, out int o2) && ocdToCt.TryGetValue(o2, out int c2) && !l.Contains(c2)) l.Add(c2);
             return l;
         }
+        // file con numeri suoi: candidati dell'obiettivo corrispondente (nessuno se non si sa quale sia)
+        Func<int, IReadOnlyList<int>> CandsOf(string name)
+        {
+            if (!numbers.TryGetValue(name, out var map)) return Cands;
+            var back = map.ToDictionary(x => x.Value, x => x.Key);
+            return id => back.TryGetValue(id, out int r) ? Cands(r) : Array.Empty<int>();
+        }
         // quanti oggetti ha ogni CT: dai record degli archivi gia' giusti (tipo = quello atteso per il loro CampId)
         var fcOf = new Dictionary<int, int>();
         foreach (var (_, name) in jobs)
@@ -311,9 +347,10 @@ public static class ObjectChangeApplier
             if (!File.Exists(dst)) continue;
             var types = CampaignArchive.ObjectiveTypes(dst);
             if (types == null) continue;
+            var cands = CandsOf(name);
             foreach (var (campId, (ct, fc)) in types)
             {
-                var c = Cands(campId);
+                var c = cands(campId);
                 if (ct >= 0 && ct < ctCount && c.Contains(ct)) fcOf.TryAdd(ct, fc);
             }
         }
@@ -322,7 +359,7 @@ public static class ObjectChangeApplier
         {
             string dst = Path.Combine(campOut, name);
             if (!File.Exists(dst)) continue;
-            var log = CampaignArchive.SyncObjectiveTypes(dst, Cands, fcOf, ctCount, ocdToCt.Values.ToHashSet());
+            var log = CampaignArchive.SyncObjectiveTypes(dst, CandsOf(name), fcOf, ctCount, ocdToCt.Values.ToHashSet());
             if (log == null || log.Count == 0) continue;
             if (log[0].Contains("from the current layouts", StringComparison.Ordinal))
             {
